@@ -2,7 +2,25 @@
 
 Windows x64 桌面宠物。直接运行 `release/InkPaw.exe`，日常操作见《使用说明.txt》。C++17 和 Win32 实现，使用系统图形接口。资源随程序打包，无需联网。建议使用 Windows 11 或 Windows 10 22H2。
 
-## 1.12.2 站位与背身拍爪
+## 1.13.0 收步、点击与屏幕缩放
+
+运行 `./build.ps1 -Stage -Test`，待测程序会生成在 `build/candidate/InkPaw.exe`。手动运行新版前先在托盘退出旧版，两个版本共用设置和单实例限制。
+
+- [转向和点击](../src/motion.hpp) 只用新的指针位移确认转向，鼠标静止后继续做速度衰减。近处单击即时出爪。正在追赶的短距点击如果在 90 毫秒内进入可拍范围，且伸爪幅度很小，可以等到支撑脚落地再接上原来的点击。超过 142 毫秒、开始拖动或离开目标就放弃衔接。窗口消息和系统鼠标不会等待动画。
+- [步态与落脚](../src/contacts.hpp) 保留支撑脚的桌面坐标。慢走需要换脚时，优先选择靠近肩胯、已经接近地面的脚。前爪抓住目标时用后脚支撑。跑动的腾空和滚动单独处理。起步距离和腿部伸展都考虑纵深投影。
+- [屏幕缩放](../src/tracking.hpp) 分开处理指针和猫身。指针进入目标屏幕至少 4 像素、猫身进入至少 12 像素后，逐渐改变骨架比例。手动调整大小和屏幕缩放合并计算，每帧体型变化不超过约 4.3%。跨屏不清空步态和落脚点。
+- [快捷键](../src/shortcuts.hpp) 只记纸条的动画进度、可见程度、方向和时间。复制后约 2.8 秒内粘贴可接过原纸条，连续粘贴时动作从 0.72 秒缩短为 0.45 秒。纸条停留期间按原本的待机频率刷新。关闭动画、暂停或超时后不再显示。
+- [回归测试](../tests/continuity.hpp) 通过桌面程序使用的 `App::advancePet` 重放鼠标输入。它分别检查被锁定的爪心与连续贴地的脚掌，并检查慢走期间是否有脚承重。双屏布局与帧间隔为模拟输入。另用 [快捷键交接测试](../tests/shortcuts.hpp) 和 [复用画布测试](../tests/check.cpp) 比对整帧像素。
+
+### 如何判断脚掌是否滑动
+
+[落脚测试](../tests/traction.hpp)读取最终绘制使用的骨架，分别测量承重脚掌相对落地点的偏移，以及脚掌连续贴地两帧之间的位移。后者独立于动作状态，即使中途重置支撑标记，也会继续检查。两项的误差阈值都是 0.0025 个物理像素。
+
+1.13.0 发布前，22 组回放共检查 11,684,105 帧，包含 26,083,902 次支撑点检查和 22,618,865 对连续贴地样本。两项的最大误差均为 0.0004921 像素，没有样本超出阈值。数字来自预设轨迹下的骨架投影，双屏布局也是模拟的。
+
+## 1.12.2 站位与背身拍爪（历史版本）
+
+[1.12.1 与 1.12.2 并排动图](media/back-tap-compare.gif)　·　[下载当时的 60 帧慢放](https://github.com/JavaZeroo/InkPaw/releases/download/v1.12.2/InkPaw-1.12.2-back-tap.mp4)
 
 在 [Cat Cursor 动作页](https://play.catcursor.space/#sheet) 选择 Left paw、朝上和 Show bones，可以逐帧观察左前爪从左侧抬起，落回胸前。实际向上移动后单击，指针落在身体轮廓内，前爪拍下时被身体遮住。
 
@@ -23,17 +41,24 @@ Windows x64 桌面宠物。直接运行 `release/InkPaw.exe`，日常操作见�
 
 ## 复现首页动画
 
-在 Windows 项目根目录运行。除了构建应用所需的工具，还需要 Python 3 和 FFmpeg。通过环境变量 `FFMPEG` 可以指定可执行文件路径。可选的对比模式会使用旧标签中的头文件，将两套渲染器的输出合成为无声视频。
+在 Windows 上准备 MinGW-w64、Python 3 和支持 libx264 的 FFmpeg。将 `ffmpeg` 加入 PATH 或用环境变量 `FFMPEG` 指定可执行文件。以下命令在项目根目录运行。
 
 ```powershell
+# 用当前版本生成横幅、三段互动演示和宠物图鉴
 python tools/showcase.py
 
-# 可选，同一组输入并排播放两个版本
-git worktree add --detach build/baseline-1121 v1.12.1
-python tools/showcase.py --compare build/baseline-1121/src
+# 可选，准备旧版源码，同时生成对比动图和完整视频
+git worktree add --detach build/v1122 v1.12.2
+python tools/showcase.py --compare build/v1122/src
 ```
 
-动图存放在 `docs/media`。加上 `--compare` 后，工具还会生成首页的 `back-tap-compare.gif` 和 `build/showcase/InkPaw-1.12.2-back-tap.mp4`。两版使用相同的 120 Hz 输入，动图和视频都以半速播放。程序用预设的指针路径、按键与输入框矩形驱动桌面引擎，不录制桌面。
+动图存放在 `docs/media`。加上 `--compare` 后，工具还会生成首页的 `continuity.gif` 和 `build/showcase/InkPaw-1.13.0-compare.mp4`。已有旧版源码时，直接传入它的 `src` 路径即可。只想重建对比视频与动图，可单独运行
+
+```powershell
+python tools/continuity-film.py build/v1122/src build/InkPaw-1.13.0-compare.mp4 docs/media/continuity.gif
+```
+
+[回放工具](../tools/continuity-film.cpp)让两个版本分别运行原生动画引擎，逐帧核对 120 Hz 的指针坐标和按键事件。前两段演示短距离停步与单击，也用于首页半速动图。随后依次演示屏幕交界处微移、跨屏拖动和复制后连续粘贴。前三段为半速，后两段为原速。视频为 1280 × 720、60 帧/秒、无声。整个过程使用预设输入和模拟屏幕，不会移动系统光标或录制桌面。
 
 ## 1.12.0 的变化（历史版本）
 
@@ -111,7 +136,7 @@ python tools/showcase.py --compare build/baseline-1121/src
 
 ## 1.11 与 1.12 的同轨迹对比
 
-在当前源码下运行，右栏展示 1.12.2 的站位。要复现 1.12.0 的历史视频，请在 `v1.12.0` 的工作区运行对应脚本。用 1.11.0 源码包的 `src` 作为第一参数。脚本使用 Python 标准库、MinGW-w64 和含 libx264 的 FFmpeg。可通过环境变量 `FFMPEG` 指定可执行文件。两个版本各自运行原生求解与绘制代码，逐帧核验鼠标轨迹相同。场景内输入区是预先设定的矩形，无需任何实际鼠标或桌面录屏。仿真频率 120 Hz，输出为 60 帧/秒的静音视频，慢放片段有标识。
+要复现 1.12 系列的历史视频，请在对应标签的工作区运行脚本。用 1.11.0 源码包的 `src` 作为第一参数。脚本使用 Python 标准库、MinGW-w64 和含 libx264 的 FFmpeg。可通过环境变量 `FFMPEG` 指定可执行文件。两个版本各自运行原生求解与绘制代码，逐帧核验鼠标轨迹相同。场景内输入区是预先设定的矩形，无需任何实际鼠标或桌面录屏。仿真频率 120 Hz，输出为 60 帧/秒的静音视频，慢放片段有标识。
 
 ```powershell
 python tools/daily-film.py build/v111/src

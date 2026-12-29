@@ -2,36 +2,38 @@
 
 A tiny desktop pet for Windows 10 and 11 (x64). It follows your cursor, pats the spot you click, and steps out of the way when you type.
 
-[**Download InkPaw.exe**](https://github.com/JavaZeroo/InkPaw/releases/latest/download/InkPaw.exe) · [v1.12.2 notes and SHA-256](https://github.com/JavaZeroo/InkPaw/releases/tag/v1.12.2) · [简体中文](README.md)
+[**Download InkPaw.exe**](https://github.com/JavaZeroo/InkPaw/releases/latest/download/InkPaw.exe) · [v1.13.0 notes and SHA-256](https://github.com/JavaZeroo/InkPaw/releases/tag/v1.13.0) · [简体中文](README.md)
 
-![A black cat chases the pointer, taps it, rolls over and sits down](docs/media/inkpaw.gif)
+![A black cat chases the pointer, taps it, rolls over and sits down to paste a note](docs/media/inkpaw.gif)
 
 InkPaw runs offline as a single portable executable. The interface is in Simplified Chinese. A fresh install starts with Luo Xiaohei. Click the cat in the notification area and open **外观** to choose a different pet or keep the regular Windows pointer with **系统指针**.
 
 | Tap from behind | Make room for text | React to shortcuts |
 | :---: | :---: | :---: |
-| ![A black cat lifts its left forepaw and taps the pointer inside its silhouette](docs/media/back-tap.gif) | ![The black cat walks out of a text field](docs/media/typing.gif) | ![The tabby reacts to copy, paste and save](docs/media/shortcuts.gif) |
+| ![A black cat lifts its left forepaw and taps the pointer inside its silhouette](docs/media/back-tap.gif) | ![The black cat walks out of a text field](docs/media/typing.gif) | ![The tabby copies a note, pastes it twice and saves it](docs/media/shortcuts.gif) |
 
 ## Getting started
 
-- Double-click `InkPaw.exe` to launch it. To update, exit the old version from the tray first. Settings stay in `%LOCALAPPDATA%\InkPaw\settings.ini`.
+- Double-click `InkPaw.exe` to launch it, or extract the [portable ZIP with instructions](https://github.com/JavaZeroo/InkPaw/releases/download/v1.13.0/InkPaw-1.13.0-win64.zip). To update, exit the old version from the tray first. Settings stay in `%LOCALAPPDATA%\InkPaw\settings.ini`.
 - Press <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>P</kbd> to pause or resume. Right-click the tray icon for the same command or choose **退出墨爪** to quit.
 - Under **偏好设置**, adjust follow speed, turn off scroll-wheel rolls or change the pause shortcut. Use **试玩场** to try dragging a ball of yarn.
 - The executable is unsigned. Run `Get-FileHash .\InkPaw.exe -Algorithm SHA256` in PowerShell and compare the result with `SHA256SUMS.txt` from the matching release.
 
-## Rear-view taps in 1.12.2
+## What's new in 1.13.0
 
-Watch the gold dots. Both cats receive the same left clicks, first facing away, then at an angle, then near the top of the screen. Version 1.12.1 is on the left and 1.12.2 is on the right.
+Both cats follow the same mouse movements at half speed. Watch the one on the right keep its heading when the pointer stops. In the second clip, watch its left paw land on the gold dot as it finishes the step.
 
-[![The new cat stands closer to the pointer and taps in place with its left forepaw](docs/media/back-tap-compare.gif)](https://github.com/JavaZeroo/InkPaw/releases/download/v1.12.2/InkPaw-1.12.2-back-tap.mp4)
+[![Version 1.12.2 on the left turns around and later misses the tap. Version 1.13.0 on the right keeps its heading and taps the dot.](docs/media/continuity.gif)](https://github.com/JavaZeroo/InkPaw/releases/download/v1.13.0/InkPaw-1.13.0-compare.mp4)
 
-[Download the half-speed replay at 60 fps](https://github.com/JavaZeroo/InkPaw/releases/download/v1.12.2/InkPaw-1.12.2-back-tap.mp4)
+[Download the full comparison at 60 fps](https://github.com/JavaZeroo/InkPaw/releases/download/v1.13.0/InkPaw-1.13.0-compare.mp4) · [Recreate the animations](docs/development.md#复现首页动画)
 
-When the cat faces away, the pointer sits inside its silhouette. The cat can cover icons or extend past the edge of the screen. Clicks pass through to the application underneath.
+The full video also shows the pet moving between displays at 100% and 150% scaling. Its size changes gradually once its body crosses the boundary. In the last scene, copy a note and paste it twice. The cat carries the same note into the first paste and makes a quicker gesture on the second.
 
 ## How it works
 
 InkPaw draws articulated pets on transparent Win32 windows. Stride timing comes from distance traveled, with the supporting paws anchored in screen coordinates. The pointer retains its own position while a pet catches up.
+
+When the cat faces away, the pointer sits inside its silhouette. The cat can cover icons or extend past the edge of the screen. Clicks pass through to the application underneath.
 
 ![Nine pets including cats, dogs, a hamster and a rabbit](docs/media/pets.png)
 
