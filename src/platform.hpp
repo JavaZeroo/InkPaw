@@ -1,0 +1,299 @@
+#pragma once
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef UNICODE
+#define UNICODE
+#endif
+#include <windows.h>
+#include <windowsx.h>
+#include <shellapi.h>
+#include <shlobj.h>
+#include <shellscalingapi.h>
+#include <dwmapi.h>
+#include <mmdeviceapi.h>
+#include <endpointvolume.h>
+#include <mmsystem.h>
+#include <objidl.h>
+#include <gdiplus.h>
+#include <cstdio>
+#include <cstring>
+#include <cstdlib>
+#include <cwchar>
+#include <string>
+#include <vector>
+#include <algorithm>
+#include <atomic>
+#include <memory>
+#include "render.hpp"
+
+namespace ink {
+constexpr wchar_t APP_NAME[]=L"墨爪 InkPaw";
+constexpr wchar_t CTRL_CLASS[]=L"InkPaw.Tray.D265A70B";
+constexpr wchar_t LAYER_CLASS[]=L"InkPaw.Layer.D265A70B";
+constexpr wchar_t EDIT_CLASS[]=L"InkPaw.Panel.D265A70B";
+constexpr wchar_t MUTEX_NAME[]=L"Local\\InkPaw.D265A70B-BCD2-491F-8C83-38881D364C70";
+constexpr UINT WM_TRAY=WM_APP+27, WM_REOPEN=WM_APP+28, WM_VOLUME_EVENT=WM_APP+29, WM_QUIT_INK=WM_APP+30;
+constexpr const wchar_t* modes[]={L"系统指针",L"圆点",L"爪印",L"仅宠物"};
+constexpr int pointerModes=int(std::size(modes));
+inline int markerFor(int mode,bool down){return mode==3?int(down):mode;}
+constexpr const wchar_t* keyNames[]={L"关闭",L"Ctrl+Alt+P",L"Ctrl+Alt+Shift+P"};
+constexpr int keyCount=int(std::size(keyNames));
+inline UINT keyMods(int key){return MOD_CONTROL|MOD_ALT|MOD_NOREPEAT|(key==2?MOD_SHIFT:0);}
+constexpr int rates[]={0,60,90,120,144,165,240,360};
+constexpr int sizes[]={40,52,68,84,104,132,164,208};
+constexpr int speedLimits[]={easyFollow,autoFollow,quickFollow};
+constexpr const wchar_t* speedNames[]={L"悠闲",L"自然",L"紧跟"};
+static_assert(std::size(speedLimits)==std::size(speedNames));
+constexpr int sleeps[]={2,6,12,30,60,0};
+constexpr const wchar_t* responseNames[]={L"柔和",L"平衡",L"灵敏"};
+constexpr Color irises[]={0xf6b93e,0x81dec7,0x81c9ff,0xf6a8c7,0xfaf5da};
+inline double now(){
+    static double freq=[](){LARGE_INTEGER f;QueryPerformanceFrequency(&f);return double(f.QuadPart);}();
+    LARGE_INTEGER q;QueryPerformanceCounter(&q);return q.QuadPart/freq;
+}
+inline bool has(const int* array,int n,int value){
+    return std::find(array,array+n,value)!=array+n;
+}
+inline int rnd(float v){return int(std::lround(v));}
+inline POINT point(V v){return {rnd(v.x),rnd(v.y)};}
+inline V vec(POINT v){return {float(v.x),float(v.y)};}
+inline POINT mousePoint(){POINT p{};GetCursorPos(&p);return p;}
+inline HINSTANCE module(){return GetModuleHandleW(nullptr);}
+inline HICON appIcon(int side){
+    return (HICON)LoadImageW(module(),MAKEINTRESOURCEW(1),IMAGE_ICON,side,side,LR_SHARED);
+}
+struct Settings {
+    int pet=Ink,size=68,rate=0,mode=1,rest=12,iris=0,hotkey=1,response=1,maxSpeed=autoFollow;
+    bool outline=true,shadow=true,sound=true,shake=true,volume=true,avoidText=true,keyFx=true,roll=true;
+    int actualSpeed()const{return rnd(size*RunningGait::pace(maxSpeed,float(size)));}
+    void adjustSpeed(int sign){
+        int maximum=rnd(size*RunningGait::topPace);
+        int change=size<68?25:50;
+        int v=std::clamp(actualSpeed()+sign*change,100,maximum);
+        maxSpeed=v==maximum?quickFollow:v;
+    }
+    Style style() const{return Style{Pet(pet),outline,shadow,irises[iris]};}
+    static std::wstring file(bool ensure){
+        PWSTR directory=nullptr;
+        if(FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData,0,nullptr,&directory)))return {};
+        std::wstring dir=directory;CoTaskMemFree(directory);dir+=L"\\InkPaw";
+        if(ensure&&!CreateDirectoryW(dir.c_str(),nullptr)&&GetLastError()!=ERROR_ALREADY_EXISTS)return {};
+        return dir+L"\\settings.ini";
+    }
+    void load(const std::wstring& path=file(false)){
+        if(path.empty())return;
+        auto get=[&](const wchar_t* key,int fallback){
+            return int(GetPrivateProfileIntW(L"InkPaw",key,fallback,path.c_str()));
+        };
+        pet=std::clamp(get(L"Pet",pet),0,int(PetCount)-1);
+        int v=get(L"Size",size);if(has(sizes,int(std::size(sizes)),v))size=v;
+        v=get(L"Rate",rate);if(has(rates,int(std::size(rates)),v))rate=v;
+        v=get(L"MaxSpeed",maxSpeed);
+        if(v==0)maxSpeed=quickFollow;
+        else if(has(speedLimits,int(std::size(speedLimits)),v)||(v>=100&&v<=2700))maxSpeed=v;
+        v=get(L"Sleep",rest);if(has(sleeps,int(std::size(sleeps)),v))rest=v;
+        mode=std::clamp(get(L"Marker",mode),0,pointerModes-1);
+        iris=std::clamp(get(L"Eyes",iris),0,int(std::size(irises))-1);
+        outline=get(L"Outline",outline)!=0;shadow=get(L"Shadow",shadow)!=0;
+        sound=get(L"Sound",sound)!=0;shake=get(L"Shake",shake)!=0;
+        volume=get(L"Volume",volume)!=0;hotkey=std::clamp(get(L"Hotkey",hotkey),0,keyCount-1);
+        avoidText=get(L"AvoidText",avoidText)!=0;
+        keyFx=get(L"Shortcuts",keyFx)!=0;
+        roll=get(L"Roll",1)!=0;
+        response=std::clamp(get(L"Response",response),0,int(std::size(responseNames))-1);
+    }
+    bool save(const std::wstring& path=file(true))const{
+        if(path.empty())return false;
+        char data[720];
+        int n=std::snprintf(data,sizeof(data),
+            "[InkPaw]\r\nPet=%d\r\nSize=%d\r\nRate=%d\r\nMarker=%d\r\nSleep=%d\r\nEyes=%d\r\n"
+            "Outline=%d\r\nShadow=%d\r\nSound=%d\r\nShake=%d\r\nVolume=%d\r\nHotkey=%d\r\nAvoidText=%d\r\nResponse=%d\r\nShortcuts=%d\r\nMaxSpeed=%d\r\nRoll=%d\r\n",
+            pet,size,rate,mode,rest,iris,int(outline),int(shadow),int(sound),int(shake),int(volume),hotkey,int(avoidText),response,int(keyFx),maxSpeed,int(roll));
+        std::wstring tmp=path+L".new";
+        HANDLE f=CreateFileW(tmp.c_str(),GENERIC_WRITE,0,nullptr,CREATE_ALWAYS,FILE_ATTRIBUTE_NORMAL,nullptr);
+        if(f==INVALID_HANDLE_VALUE)return false;
+        DWORD wrote=0;
+        bool ok=WriteFile(f,data,n,&wrote,nullptr)&&int(wrote)==n;
+        CloseHandle(f);
+        if(ok&&MoveFileExW(tmp.c_str(),path.c_str(),MOVEFILE_REPLACE_EXISTING))return true;
+        DeleteFileW(tmp.c_str());return false;
+    }
+};
+
+struct Monitor {
+    HMONITOR which=nullptr;
+    RECT screen{0,0,1920,1080},work=screen;
+    float dpi=1;
+    int hz=60;
+    bool update(POINT pt,bool force=false){
+        HMONITOR next=MonitorFromPoint(pt,MONITOR_DEFAULTTONEAREST);
+        if(which==next&&!force)return false;
+        MONITORINFOEXW info{};info.cbSize=sizeof(info);
+        if(!GetMonitorInfoW(next,&info))return false;
+        which=next;screen=info.rcMonitor;work=info.rcWork;
+        UINT x=96,y=96;
+        if(FAILED(GetDpiForMonitor(next,MDT_EFFECTIVE_DPI,&x,&y)))x=GetDpiForSystem();
+        dpi=std::clamp(float(x)/96.f,1.f,5.f);
+        DEVMODEW mode{};mode.dmSize=sizeof(mode);
+        hz=60;
+        if(EnumDisplaySettingsW(info.szDevice,ENUM_CURRENT_SETTINGS,&mode)&&mode.dmDisplayFrequency>=24)
+            hz=int(mode.dmDisplayFrequency);
+        for(int normal:{60,75,90,100,120,144,165,180,200,240,280,360,480,540})
+            if(hz==normal-1)hz=normal;
+        return true;
+    }
+    int target(int limit)const{return limit?limit:std::clamp(hz,30,540);}
+};
+struct Surface {
+    HDC dc=nullptr;
+    HBITMAP bmp=nullptr,old=nullptr;
+    Color* pixels=nullptr;
+    int width=0,height=0;
+    Surface()=default;
+    Surface(const Surface&)=delete;
+    Surface& operator=(const Surface&)=delete;
+    ~Surface(){reset();}
+    void reset(){
+        if(dc&&old)SelectObject(dc,old);
+        if(bmp)DeleteObject(bmp);
+        if(dc)DeleteDC(dc);
+        bmp=old=nullptr;dc=nullptr;pixels=nullptr;width=height=0;
+    }
+    bool resize(int w,int h){
+        if(w==width&&h==height&&pixels)return true;
+        reset();
+        if(w<=0||h<=0||w>8192||h>8192)return false;
+        BITMAPINFO bi{};bi.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);
+        bi.bmiHeader.biWidth=w;bi.bmiHeader.biHeight=-h;
+        bi.bmiHeader.biPlanes=1;bi.bmiHeader.biBitCount=32;bi.bmiHeader.biCompression=BI_RGB;
+        dc=CreateCompatibleDC(nullptr);
+        if(!dc)return false;
+        bmp=CreateDIBSection(dc,&bi,DIB_RGB_COLORS,(void**)&pixels,nullptr,0);
+        if(!bmp||!pixels){reset();return false;}
+        old=(HBITMAP)SelectObject(dc,bmp);
+        if(!old||old==HGDI_ERROR){old=nullptr;reset();return false;}
+        width=w;height=h;return true;
+    }
+};
+struct Layer {
+    HWND window=nullptr;
+    Surface frame;
+    bool visible=false;
+    bool create(){
+        window=CreateWindowExW(WS_EX_TOOLWINDOW|WS_EX_NOACTIVATE|WS_EX_TOPMOST|WS_EX_TRANSPARENT|WS_EX_LAYERED,
+            LAYER_CLASS,L"",WS_POPUP,0,0,1,1,nullptr,nullptr,module(),nullptr);
+        return window!=nullptr;
+    }
+    bool present(POINT pos){
+        if(!window||!frame.dc)return false;
+        SIZE s={frame.width,frame.height};POINT zero{};
+        BLENDFUNCTION blend{AC_SRC_OVER,0,255,AC_SRC_ALPHA};
+        if(!UpdateLayeredWindow(window,nullptr,&pos,&s,frame.dc,&zero,0,&blend,ULW_ALPHA))return false;
+        if(!visible){
+            visible=SetWindowPos(window,HWND_TOPMOST,0,0,0,0,SWP_NOSIZE|SWP_NOMOVE|SWP_NOACTIVATE|SWP_SHOWWINDOW)!=FALSE;
+        }
+        return visible;
+    }
+    void raise(){
+        if(visible)SetWindowPos(window,HWND_TOPMOST,0,0,0,0,SWP_NOSIZE|SWP_NOMOVE|SWP_NOACTIVATE|SWP_NOOWNERZORDER);
+    }
+    void hide(){
+        if(window&&visible){ShowWindow(window,SW_HIDE);visible=false;}
+    }
+    void close(){if(window)DestroyWindow(window);window=nullptr;visible=false;frame.reset();}
+};
+struct Timer {
+    HANDLE wait=nullptr;
+    bool fast=false,period=false;
+    Timer(){
+        wait=CreateWaitableTimerExW(nullptr,nullptr,2,TIMER_MODIFY_STATE|SYNCHRONIZE);
+        if(wait)fast=true;
+        else{
+            wait=CreateWaitableTimerW(nullptr,FALSE,nullptr);
+            period=timeBeginPeriod(1)==TIMERR_NOERROR;
+        }
+    }
+    void restUntil(double deadline){
+        double gap=deadline-now();
+        if(gap<=0)return;
+        LARGE_INTEGER when;
+        when.QuadPart=-std::max<LONGLONG>(1,LONGLONG(gap*1e7));
+        if(wait&&SetWaitableTimer(wait,&when,0,nullptr,nullptr,FALSE)){
+            MsgWaitForMultipleObjectsEx(1,&wait,INFINITE,QS_ALLINPUT,MWMO_INPUTAVAILABLE);
+        }else{
+            MsgWaitForMultipleObjectsEx(0,nullptr,std::max<DWORD>(1,DWORD(gap*1000)),QS_ALLINPUT,MWMO_INPUTAVAILABLE);
+        }
+    }
+    ~Timer(){if(wait)CloseHandle(wait);if(period)timeEndPeriod(1);}
+};
+
+struct AudioCue {
+    LPCWSTR audio[4]{};
+    void init(){
+        for(int i=0;i<4;i++){
+            HRSRC rc=FindResourceW(module(),MAKEINTRESOURCEW(101+i),RT_RCDATA);
+            if(rc)audio[i]=static_cast<LPCWSTR>(LockResource(LoadResource(module(),rc)));
+        }
+    }
+    static int cue(int pet,Clip which){
+        return isCat(pet)?(which==Purr?1:0):(pet<=Golden?2:3);
+    }
+    void play(int pet,Clip which){
+        int i=cue(pet,which);
+        if(audio[i])PlaySoundW(audio[i],nullptr,SND_ASYNC|SND_MEMORY|SND_NODEFAULT);
+    }
+    void stop(){PlaySoundW(nullptr,nullptr,0);}
+};
+
+// Only endpoint volume changes are observed. No microphone, keyboard hook or audio capture.
+class Loudness final:public IAudioEndpointVolumeCallback {
+    std::atomic<ULONG> refs{1};
+    std::atomic<HWND> target{nullptr};
+    IAudioEndpointVolume* endpoint=nullptr;
+    std::wstring id;
+public:
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID iid,void** result) override{
+        if(!result)return E_POINTER;
+        if(iid==IID_IUnknown||iid==__uuidof(IAudioEndpointVolumeCallback)){
+            *result=static_cast<IAudioEndpointVolumeCallback*>(this);AddRef();return S_OK;
+        }
+        *result=nullptr;return E_NOINTERFACE;
+    }
+    ULONG STDMETHODCALLTYPE AddRef()override{return ++refs;}
+    ULONG STDMETHODCALLTYPE Release()override{
+        ULONG n=--refs;if(!n)delete this;return n;
+    }
+    HRESULT STDMETHODCALLTYPE OnNotify(PAUDIO_VOLUME_NOTIFICATION_DATA d)override{
+        auto h=target.load();
+        if(h&&d)PostMessageW(h,WM_VOLUME_EVENT,d->bMuted!=FALSE,0);
+        return S_OK;
+    }
+    void disconnect(){
+        target=nullptr;
+        if(endpoint){
+            endpoint->UnregisterControlChangeNotify(this);
+            endpoint->Release();endpoint=nullptr;
+        }
+        id.clear();
+    }
+    bool connect(HWND owner){
+        IMMDeviceEnumerator* devices=nullptr;IMMDevice* speaker=nullptr;
+        if(FAILED(CoCreateInstance(__uuidof(MMDeviceEnumerator),nullptr,CLSCTX_INPROC_SERVER,
+            __uuidof(IMMDeviceEnumerator),(void**)&devices)))return false;
+        HRESULT hr=devices->GetDefaultAudioEndpoint(eRender,eMultimedia,&speaker);
+        devices->Release();
+        if(FAILED(hr)){disconnect();return false;}
+        LPWSTR name=nullptr;
+        if(SUCCEEDED(speaker->GetId(&name))){
+            if(endpoint&&id==name){CoTaskMemFree(name);speaker->Release();return true;}
+        }
+        disconnect();if(name){id=name;CoTaskMemFree(name);}
+        hr=speaker->Activate(__uuidof(IAudioEndpointVolume),CLSCTX_INPROC_SERVER,nullptr,(void**)&endpoint);
+        speaker->Release();
+        if(FAILED(hr)||!endpoint)return false;
+        if(FAILED(endpoint->RegisterControlChangeNotify(this))){endpoint->Release();endpoint=nullptr;return false;}
+        target=owner;return true;
+    }
+};
+} // namespace ink

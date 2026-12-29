@@ -1,0 +1,700 @@
+#pragma once
+#include "panel.hpp"
+#include "pointer.hpp"
+#include "tracking.hpp"
+#include "textspace.hpp"
+
+namespace ink {
+inline LRESULT CALLBACK router(HWND,UINT,WPARAM,LPARAM);
+inline LRESULT CALLBACK layerProc(HWND w,UINT m,WPARAM a,LPARAM b){
+    switch(m){
+        case WM_MOUSEACTIVATE:return MA_NOACTIVATE;
+        case WM_NCHITTEST:return HTTRANSPARENT;
+        case WM_ERASEBKGND:return TRUE;
+        case WM_DPICHANGED:return 0;
+        default:return DefWindowProcW(w,m,a,b);
+    }
+}
+struct App {
+    HWND ctrl=nullptr;
+    Panel panel;
+    Layer pet;
+    Marker mark;
+    PointerCue cue;
+    PointerGuard guard;
+    CursorTrack cursor;
+    MenuZoom menuZoom;
+    Writing writing;
+    TextSpace space;
+    Artist artist;
+    Motion motion;
+    ShortcutKeys shortcutKeys;
+    ShortcutPlayer keys;
+    double nextKeys=0;
+    Follow follow;
+    Monitor monitor;
+    Settings config;
+    AudioCue audio;
+    Loudness* loud=nullptr;
+    NOTIFYICONDATAW tray{};
+    UINT taskbar=0;
+    bool running=true,paused=false,showingMenu=false,registered=false,raw=false,notified=false;
+    bool test=false,isolated=false,nextPanel=false,redisplay=false,editing=false;
+    double nextFrame=0,uiDue=0,topDue=0,checkAudio=0,writeDue=0,showDue=0;
+    int activeHz=60;
+    int editingButtons=0;
+    HCURSOR arrow=LoadCursorW(nullptr,IDC_ARROW),hand=LoadCursorW(nullptr,IDC_HAND);
+    HCURSOR wait=LoadCursorW(nullptr,IDC_WAIT),busy=LoadCursorW(nullptr,IDC_APPSTARTING);
+
+    bool createClass(const wchar_t* name,WNDPROC proc,bool ui=false){
+        WNDCLASSEXW wc{sizeof(wc)};
+        wc.hInstance=module();wc.lpfnWndProc=proc;wc.lpszClassName=name;
+        wc.hCursor=arrow;
+        if(ui){wc.hIcon=appIcon(48);wc.hIconSm=appIcon(20);wc.style=CS_HREDRAW|CS_VREDRAW;}
+        return RegisterClassExW(&wc)!=0;
+    }
+    bool init(bool show){
+        if(!createClass(LAYER_CLASS,layerProc)||!createClass(EDIT_CLASS,router,true)||
+           !createClass(CTRL_CLASS,router))return false;
+        ctrl=CreateWindowExW(WS_EX_TOOLWINDOW,CTRL_CLASS,APP_NAME,WS_POPUP,0,0,0,0,nullptr,nullptr,module(),this);
+        if(!ctrl||!pet.create())return false;
+        monitor.update(mousePoint());
+        motion.start(now(),vec(mousePoint()));
+        if(test)return true;
+        follow.steps.seed=uint32_t(GetTickCount64());
+        if(!isolated){
+            config.load();
+            taskbar=RegisterWindowMessageW(L"TaskbarCreated");
+            tray.cbSize=sizeof(tray);tray.hWnd=ctrl;tray.uID=1;tray.uCallbackMessage=WM_TRAY;
+            tray.hIcon=appIcon(GetSystemMetrics(SM_CXSMICON));
+            notify(true);bindKey();
+            RAWINPUTDEVICE device{1,2,RIDEV_INPUTSINK,ctrl};
+            raw=RegisterRawInputDevices(&device,1,sizeof(device))!=FALSE;
+            audio.init();loud=new Loudness;
+        }else{
+            config.sound=false;config.hotkey=false;
+        }
+        if(show||!notified)showPanel();
+        return true;
+    }
+    void notify(bool add){
+        if(test||isolated)return;
+        tray.uFlags=NIF_MESSAGE|NIF_ICON|NIF_TIP|NIF_SHOWTIP;
+        swprintf(tray.szTip,std::size(tray.szTip),L"墨爪 InkPaw · %ls%ls%ls\n单击设置，右键菜单",
+             paused?L"已暂停":petNames[config.pet],registered?L" · ":L"",registered?keyNames[config.hotkey]:L"");
+        if(add){
+            notified=Shell_NotifyIconW(NIM_ADD,&tray)!=FALSE;
+            if(notified){
+                tray.uVersion=NOTIFYICON_VERSION_4;
+                Shell_NotifyIconW(NIM_SETVERSION,&tray);
+            }
+        }else if(notified)Shell_NotifyIconW(NIM_MODIFY,&tray);
+    }
+    void bindKey(){
+        if(isolated||test)return;
+        if(registered)UnregisterHotKey(ctrl,1);
+        registered=config.hotkey&&RegisterHotKey(ctrl,1,keyMods(config.hotkey),'P');
+        panel.hotkeyFailed=config.hotkey&&!registered;
+        notify(false);
+    }
+    void hideLayers(){
+        guard.request(false);
+        cue={};editingButtons=0;
+        mark.layer.hide();pet.hide();follow.reset();cursor.reset();menuZoom={};space.reset();writing.reset();
+    }
+    void shutdown(){
+        hideLayers();guard.close();writing.probe.close();
+        if(registered){UnregisterHotKey(ctrl,1);registered=false;}
+        if(notified){Shell_NotifyIconW(NIM_DELETE,&tray);notified=false;}
+        if(raw){RAWINPUTDEVICE device{1,2,RIDEV_REMOVE,nullptr};RegisterRawInputDevices(&device,1,sizeof(device));raw=false;}
+        if(loud){loud->disconnect();loud->Release();loud=nullptr;}
+        if(!test&&!isolated){audio.stop();if(writeDue>0)config.save();}
+        if(panel.window){DestroyWindow(panel.window);panel.window=nullptr;}
+        mark.layer.close();pet.close();
+        if(ctrl){DestroyWindow(ctrl);ctrl=nullptr;}
+    }
+    ~App(){shutdown();}
+    void showPanel(){
+        if(!panel.window){
+            panel.window=CreateWindowExW(WS_EX_APPWINDOW,EDIT_CLASS,L"墨爪 InkPaw",
+                 WS_OVERLAPPED|WS_SYSMENU|WS_CAPTION|WS_MINIMIZEBOX,0,0,1,1,nullptr,nullptr,module(),this);
+            if(!panel.window)return;
+            COLORREF color=RGB(255,254,250);
+            DwmSetWindowAttribute(panel.window,35,&color,sizeof(color));
+        }
+        if(!panel.isOpen()){
+            Monitor screen;screen.update(mousePoint());
+            if(IsIconic(panel.window))ShowWindow(panel.window,SW_RESTORE);
+            panel.setup(panel.window,screen,{},false);
+            panel.last=now();panel.dirty=true;
+            ShowWindow(panel.window,SW_SHOW);
+        }
+        SetForegroundWindow(panel.window);
+        panel.redraw();uiDue=0;nextFrame=0;
+    }
+    void hidePanel(){
+        if(!notified&&!isolated){notify(true);if(!notified){showPanel();return;}}
+        if(isolated){running=false;return;}
+        ShowWindow(panel.window,SW_HIDE);panel.hover=0;panel.down=0;
+        motion.resume(now(),vec(mousePoint()));follow.reset();nextFrame=0;
+    }
+    void togglePause(){
+        paused=!paused;
+        if(paused){hideLayers();shortcutKeys={};keys={};if(!isolated)audio.stop();}
+        else{motion.resume(now(),vec(mousePoint()));follow.reset();}
+        notify(false);panel.redraw();nextFrame=0;
+    }
+    void changed(){
+        if(!isolated&&!test)writeDue=now()+.28;
+        if(!config.sound&&!isolated)audio.stop();
+        if(!config.keyFx){keys={};shortcutKeys={};}
+        if(!config.mode&&guard.data){guard.close();mark.layer.hide();}
+        panel.redraw();notify(false);nextFrame=0;
+    }
+    void showMenu(){
+        if(showingMenu)return;
+        showingMenu=true;hideLayers();
+        HMENU menu=CreatePopupMenu(),pets=CreatePopupMenu(),ratesMenu=CreatePopupMenu();
+        auto checked=[](bool on){return on?MF_CHECKED:MF_UNCHECKED;};
+        AppendMenuW(menu,MF_STRING,1,L"打开设置…");
+        SetMenuDefaultItem(menu,1,FALSE);
+        std::wstring pauseLabel=paused?L"继续跟随":L"暂停跟随";
+        if(registered){pauseLabel+=L"\t";pauseLabel+=keyNames[config.hotkey];}
+        AppendMenuW(menu,MF_STRING,2,pauseLabel.c_str());
+        AppendMenuW(menu,MF_SEPARATOR,0,nullptr);
+        for(Pet i:petOrder)AppendMenuW(pets,MF_STRING|checked(i==config.pet),20+i,petNames[i]);
+        AppendMenuW(menu,MF_POPUP,(UINT_PTR)pets,L"选择宠物");
+        for(int i=0;i<int(std::size(rates));i++){
+            wchar_t str[64]{};swprintf(str,64,i?L"%d FPS":L"自动（约 %d Hz）",i?rates[i]:monitor.hz);
+            AppendMenuW(ratesMenu,MF_STRING|checked(config.rate==rates[i]),40+i,str);
+        }
+        AppendMenuW(menu,MF_POPUP,(UINT_PTR)ratesMenu,L"帧率上限");
+        AppendMenuW(menu,MF_STRING|checked(config.sound),3,L"宠物音效");
+        AppendMenuW(menu,MF_SEPARATOR,0,nullptr);
+        AppendMenuW(menu,MF_STRING,4,L"退出墨爪");
+        POINT pt=mousePoint();SetForegroundWindow(ctrl);
+        int cmd=TrackPopupMenuEx(menu,TPM_RIGHTBUTTON|TPM_RETURNCMD|TPM_NONOTIFY|TPM_BOTTOMALIGN,pt.x,pt.y,ctrl,nullptr);
+        PostMessageW(ctrl,WM_NULL,0,0);DestroyMenu(menu);
+        showingMenu=false;
+        if(cmd==1)showPanel();
+        else if(cmd==2)togglePause();
+        else if(cmd==3){config.sound=!config.sound;changed();}
+        else if(cmd==4)running=false;
+        else if(cmd>=20&&cmd<20+PetCount){config.pet=cmd-20;changed();}
+        else if(cmd>=40&&cmd<40+int(std::size(rates))){config.rate=rates[cmd-40];changed();}
+        motion.resume(now(),vec(mousePoint()));nextFrame=0;
+    }
+    void play(Clip clip){
+        if(config.sound&&!paused&&!isolated&&!test)audio.play(config.pet,clip);
+    }
+    void doPanel(int id){
+        using P=Panel;
+        if(id<=0)return;
+        bool pref=false;
+        if(id>=P::Tab1&&id<=P::Tab5){
+            panel.tab=id-P::Tab1;panel.focus=0;panel.last=now();
+            if(panel.tab==3)panel.game.reset(now());
+            if(panel.keyPage())panel.startKey(panel.selectedKey);
+        }
+        else if(id>=P::Shortcut1&&id<P::Shortcut1+int(shortcuts.size()))panel.startKey(id-P::Shortcut1);
+        else if(id>=P::Play1&&id<P::Play1+Playground::count){
+            panel.game.choose(id-P::Play1,now());
+            auto clip=Playground::acts[id-P::Play1];
+            if(clip==Call||clip==Purr)play(clip);
+        }
+        else if(id>=P::Pet1&&id<P::Pet1+PetCount){
+            config.pet=id-P::Pet1;pref=true;
+            if(config.pet==XiaoHei){panel.startClip(Sit);panel.angle=0;}
+            else panel.startClip(Walk);
+        }
+        else if(id>=P::Mode1&&id<P::Mode1+pointerModes){
+            config.mode=id-P::Mode1;pref=true;
+            guard.failed=panel.pointerFailed=false;
+        }
+        else if(id>=P::Eyes1&&id<P::Eyes1+int(std::size(irises))){config.iris=id-P::Eyes1;pref=true;}
+        else if(id>=P::Clip1&&id<P::Clip1+ClipCount){
+            auto clip=Clip(id-P::Clip1);panel.startClip(clip);
+            if(clip==Call||clip==Purr)play(clip);
+        }
+        else if(id>=P::Dir1&&id<P::Dir1+8)panel.angle=float(id-P::Dir1-3)*pi*.25f;
+        else if(id>=P::Slow1&&id<P::Slow1+3)panel.speed=.25f*float(1<<(id-P::Slow1));
+        else if(id>=P::Rate1&&id<P::Rate1+8){config.rate=rates[id-P::Rate1];pref=true;}
+        else if(id>=P::Rest1&&id<P::Rest1+int(std::size(sleeps))){config.rest=sleeps[id-P::Rest1];pref=true;}
+        else if(id>=P::Speed1&&id<P::Speed1+int(std::size(speedLimits))){config.maxSpeed=speedLimits[id-P::Speed1];pref=true;}
+        else if(id>=P::Feel1&&id<P::Feel1+int(std::size(responseNames))){config.response=id-P::Feel1;pref=true;}
+        else if(id>=P::Key1&&id<P::Key1+keyCount){config.hotkey=id-P::Key1;bindKey();pref=true;}
+        else switch(id){
+            case P::Slower:case P::Faster:config.adjustSpeed(id==P::Slower?-1:1);pref=true;break;
+            case P::Pause:togglePause();break;
+            case P::Prev:panel.singleStep(-1);break;
+            case P::Next:panel.singleStep(1);break;
+            case P::Play:panel.playing=!panel.playing;panel.last=now();break;
+            case P::Bones:panel.bones=!panel.bones;break;
+            case P::Hide:hidePanel();return;
+            case P::Exit:running=false;return;
+            case P::Outline:config.outline=!config.outline;pref=true;break;
+            case P::Shadow:config.shadow=!config.shadow;pref=true;break;
+            case P::AvoidText:config.avoidText=!config.avoidText;writing.reset();pref=true;break;
+            case P::KeyFx:config.keyFx=!config.keyFx;pref=true;break;
+            case P::Sounds:config.sound=!config.sound;pref=true;break;
+            case P::ShakeIt:config.shake=!config.shake;pref=true;break;
+            case P::RollIt:config.roll=!config.roll;pref=true;break;
+            case P::VolumeIt:config.volume=!config.volume;checkAudio=0;pref=true;break;
+            case P::Reset:config=Settings{};guard.failed=panel.pointerFailed=false;bindKey();checkAudio=0;pref=true;break;
+            default:break;
+        }
+        if(pref)changed();
+        panel.redraw();uiDue=0;
+    }
+    void slide(int id,V pt){
+        using P=Panel;
+        if(id==P::Timeline){
+            panel.playing=false;
+            int n=panel.frameCount();
+            float u=sat((pt.x-33.f)/218.f);
+            panel.playhead()=panel.duration()*(rnd(u*(n-1))+.001f)/n;
+            panel.redraw();
+        }else if(id==P::Size){
+            int v=sizes[std::clamp(rnd((pt.x-389)/37),0,7)];
+            if(config.size!=v){config.size=v;changed();}
+        }
+    }
+    LRESULT panelMessage(HWND w,UINT msg,WPARAM wp,LPARAM lp){
+        switch(msg){
+        case WM_CLOSE:hidePanel();return 0;
+        case WM_SYSCOMMAND:
+            if((wp&0xfff0)==SC_MINIMIZE){hidePanel();return 0;}
+            if((wp&0xfff0)==SC_MOVE){hideLayers();editing=true;}
+            break;
+        case WM_ENTERSIZEMOVE:case WM_ENTERMENULOOP:hideLayers();editing=true;return 0;
+        case WM_EXITSIZEMOVE:case WM_EXITMENULOOP:editing=false;nextFrame=0;return 0;
+        case WM_ERASEBKGND:return TRUE;
+        case WM_PAINT:{
+            PAINTSTRUCT ps{};HDC dc=BeginPaint(w,&ps);panel.paint(dc,config,paused,ps.rcPaint);
+            EndPaint(w,&ps);return 0;
+        }
+        case WM_DPICHANGED:{
+            if(!panel.window)break;
+            RECT* rc=reinterpret_cast<RECT*>(lp);
+            Monitor screen;screen.update({(rc->left+rc->right)/2,(rc->top+rc->bottom)/2});
+            panel.setup(w,screen,{rc->left,rc->top},true);panel.redraw();return 0;
+        }
+        case WM_SETCURSOR:{
+            if(LOWORD(lp)==HTCLIENT){
+                POINT pt=mousePoint();ScreenToClient(w,&pt);
+                int id=panel.at(vec(pt)/panel.dpi);
+                if(id==Panel::Field)SetCursor(config.mode?nullptr:arrow);
+                else SetCursor(id?hand:arrow);
+                return TRUE;
+            }
+            break;
+        }
+        case WM_MOUSEMOVE:{
+            if(!panel.trackMouse){
+                TRACKMOUSEEVENT tr{sizeof(tr),TME_LEAVE,w,0};
+                panel.trackMouse=TrackMouseEvent(&tr);
+            }
+            V pt=panel.xy(lp);int h=panel.at(pt);
+            if(panel.tab==3){
+                int old=panel.game.selected;
+                panel.game.move(pt);
+                if(panel.game.selected!=old)panel.redraw();
+            }
+            if(h!=panel.hover){panel.hover=h;panel.redraw();}
+            if(panel.down)slide(panel.down,pt);
+            break;
+        }
+        case WM_MOUSELEAVE:
+            panel.trackMouse=false;panel.hover=0;panel.game.over=false;panel.game.pointKnown=false;
+            panel.redraw();return 0;
+        case WM_MOUSEWHEEL:case WM_MOUSEHWHEEL:{
+            POINT pos{GET_X_LPARAM(lp),GET_Y_LPARAM(lp)};ScreenToClient(w,&pos);
+            if(panel.tab==3&&panel.game.inside(vec(pos)/panel.dpi)){
+                panel.game.wheel(vec(pos)/panel.dpi,GET_WHEEL_DELTA_WPARAM(wp));
+                panel.redraw();return 0;
+            }
+            break;
+        }
+        case WM_RBUTTONDOWN:case WM_MBUTTONDOWN:
+            if(panel.tab==3&&panel.game.inside(panel.xy(lp))){
+                SetCapture(w);panel.game.press(panel.xy(lp),msg==WM_RBUTTONDOWN?2:4);
+                panel.redraw();return 0;
+            }
+            break;
+        case WM_RBUTTONUP:case WM_MBUTTONUP:
+            if(panel.tab==3){
+                panel.game.release(msg==WM_RBUTTONUP?2:4);
+                if(!panel.game.engine.buttons&&GetCapture()==w)ReleaseCapture();
+                return 0;
+            }
+            break;
+        case WM_LBUTTONDOWN:{
+            V pt=panel.xy(lp);panel.down=panel.at(pt);panel.focus=0;
+            if(panel.down){SetCapture(w);slide(panel.down,pt);}
+            if(panel.down==Panel::Field)panel.game.press(pt,1);
+            panel.redraw();return 0;
+        }
+        case WM_LBUTTONUP:{
+            V pt=panel.xy(lp);int id=panel.down;panel.down=0;
+            if(id==Panel::Field)panel.game.release(1);
+            if(GetCapture()==w&&!panel.game.engine.buttons)ReleaseCapture();
+            if(id!=Panel::Field&&panel.at(pt)==id&&id!=Panel::Size&&id!=Panel::Timeline)doPanel(id);
+            panel.redraw();return 0;
+        }
+        case WM_CAPTURECHANGED:
+            panel.down=0;
+            if(panel.tab==3){panel.game.engine.buttons=0;panel.game.engine.isDrag=false;panel.game.holding=false;}
+            return 0;
+        case WM_KEYDOWN:
+            if(wp==VK_ESCAPE){
+                if(panel.tab==3&&panel.game.popup){panel.game.popup=false;panel.redraw();}
+                else hidePanel();
+                return 0;
+            }
+            if(wp==VK_TAB){panel.moveFocus(GetKeyState(VK_SHIFT)<0?-1:1);return 0;}
+            if(wp==VK_RETURN||wp==VK_SPACE){
+                // No implicit Enter action. Holding a key must not toggle a button repeatedly.
+                if(!(lp&(LPARAM(1)<<30))&&GetKeyState(VK_SHIFT)>=0&&GetKeyState(VK_CONTROL)>=0){
+                    if(panel.focus)doPanel(panel.focus);
+                    else if(wp==VK_SPACE&&panel.tab!=3)doPanel(Panel::Play);
+                }
+                return 0;
+            }
+            if(wp==VK_LEFT||wp==VK_RIGHT){
+                int dir=wp==VK_LEFT?-1:1;
+                if(panel.focus==Panel::Size){
+                    int i=int(std::find(std::begin(sizes),std::end(sizes),config.size)-sizes);
+                    config.size=sizes[std::clamp(i+dir,0,7)];changed();
+                }else doPanel(dir<0?Panel::Prev:Panel::Next);
+                return 0;
+            }
+            if(wp>='1'&&wp<='5'&&GetKeyState(VK_CONTROL)>=0){doPanel(Panel::Tab1+int(wp-'1'));return 0;}
+            break;
+        }
+        return DefWindowProcW(w,msg,wp,lp);
+    }
+    bool inPanel(POINT pt)const{
+        if(!panel.isOpen())return false;
+        RECT win{};
+        if(!GetWindowRect(panel.window,&win)||!PtInRect(&win,pt))return false;
+        return GetAncestor(WindowFromPoint(pt),GA_ROOT)==panel.window;
+    }
+    bool busyEditing(V at)const{
+        return config.avoidText&&(editingButtons||space.protects(at)||
+               (usableField(writing.s.box)&&PtInRect(&writing.s.box,point(at))));
+    }
+    // Raw input and polling must follow the same decision. A selection
+    // that starts inside the editor keeps its ownership until button-up,
+    // including an excursion just outside the field during auto-scroll.
+    void mouseButton(double t,int bit,bool pressed,V at){
+        bool inside=busyEditing(at);
+        if(pressed&&inside)editingButtons|=bit;
+        if(editingButtons&bit){
+            writing.mouseAction(t,bit==1&&!pressed,true);
+            if(!pressed)editingButtons&=~bit;
+            return;
+        }
+        writing.mouseAction(t,bit==1&&!pressed&&!motion.isDrag,inside);
+        motion.button(t,bit,pressed,at);
+    }
+    void wheel(double t,float delta,V at){
+        bool inside=busyEditing(at);
+        writing.mouseAction(t,false,inside);
+        motion.allowRoll=config.roll;
+        motion.scroll(t,delta,inside);
+    }
+    void rawInput(HRAWINPUT h){
+        if(paused||showingMenu||editing)return;
+        RAWINPUT input{};
+        UINT bytes=sizeof(input);
+        auto n=GetRawInputData(h,RID_INPUT,&input,&bytes,sizeof(RAWINPUTHEADER));
+        if(n==UINT(-1)||input.header.dwType!=RIM_TYPEMOUSE)return;
+        const auto& m=input.data.mouse;
+        WORD f=m.usButtonFlags;
+        if(!f&&!m.lLastX&&!m.lLastY&&!(m.usFlags&MOUSE_MOVE_ABSOLUTE))return;
+        double t=now();
+        if(!motion.lively(t)||(f&(RI_MOUSE_LEFT_BUTTON_DOWN|RI_MOUSE_RIGHT_BUTTON_DOWN|RI_MOUSE_MIDDLE_BUTTON_DOWN)))nextFrame=0;
+        if(!f)return;
+        POINT pt=mousePoint();
+        if(inPanel(pt)||(panel.isOpen()&&GetCapture()==panel.window))return;
+        for(int i=0;i<3;i++){
+            if(f&(1<<(2*i)))mouseButton(t,1<<i,true,vec(pt));
+            if(f&(2<<(2*i)))mouseButton(t,1<<i,false,vec(pt));
+        }
+        if(f&(RI_MOUSE_WHEEL|RI_MOUSE_HWHEEL))wheel(t,static_cast<SHORT>(m.usButtonData),vec(pt));
+    }
+    LRESULT mainMessage(HWND w,UINT msg,WPARAM wp,LPARAM lp){
+        if(taskbar&&msg==taskbar){notify(true);topDue=0;return 0;}
+        switch(msg){
+        case WM_INPUT:rawInput((HRAWINPUT)lp);break;
+        case WM_REOPEN:
+            if(wp==1)doPanel(Panel::Pet1+XiaoHei);
+            else showPanel();
+            return 0;
+        case WM_HOTKEY:if(wp==1)togglePause();return 0;
+        case WM_VOLUME_EVENT:
+            if(config.volume&&!paused){
+                motion.voice(now());
+                if(wp)motion.wantSound=false;
+                nextFrame=0;
+            }
+            return 0;
+        case WM_TRAY:{
+            auto code=LOWORD(lp);
+            if(code==NIN_SELECT||code==NIN_KEYSELECT||code==WM_LBUTTONUP)showPanel();
+            if(code==WM_CONTEXTMENU||code==WM_RBUTTONUP)showMenu();
+            return 0;
+        }
+        case WM_DEVICECHANGE:checkAudio=now()+.8;return 0;
+        case WM_DISPLAYCHANGE:case WM_SETTINGCHANGE:redisplay=true;nextFrame=0;break;
+        case WM_POWERBROADCAST:
+            if(wp==PBT_APMSUSPEND)hideLayers();
+            else if(wp==PBT_APMRESUMEAUTOMATIC){redisplay=true;nextFrame=0;checkAudio=0;}
+            return TRUE;
+        case WM_QUERYENDSESSION:hideLayers();return TRUE;
+        case WM_ENDSESSION:if(wp)running=false;return 0;
+        case WM_CLOSE:case WM_QUIT_INK:hideLayers();running=false;return 0;
+        }
+        return DefWindowProcW(w,msg,wp,lp);
+    }
+    // Game, text and resize cursors stay under control of the owning application.
+    bool paintPet(V center,float size,const Pose& pose,float renderScale=1){
+        const float unit=size/56.f;
+        // Keep a fixed buffer even during a run. The extended cat tail
+        // can reach just beyond 56 units when it swings through a turn.
+        int half=int(std::ceil((isCat(config.pet)?57.f:56.f)*unit))+5;
+        int up=int(std::ceil(70*unit))+4,below=int(std::ceil(58*unit+15*monitor.dpi))+4;
+        if(!pet.frame.resize(2*half,up+below))return false;
+        POINT xy=point(center);xy.x-=half;xy.y-=up;
+        artist.paint(pet.frame.pixels,pet.frame.width,pet.frame.height,size*renderScale,center-vec(xy),pose,config.style());
+        cue.clearTarget(pet.frame.pixels,pet.frame.width,pet.frame.height,xy,monitor.dpi);
+        return pet.present(xy);
+    }
+    void react(Shortcut action,double t,bool preview){
+        if(action==Shortcut::None||paused||!config.keyFx)return;
+        if(preview){
+            for(unsigned i=0;i<shortcuts.size();++i)if(shortcuts[i].action==action){
+                panel.startKey(int(i));panel.redraw();uiDue=0;break;
+            }
+        }else{
+            float yaw=space.away()?space.lastShown.yaw:motion.facingNow();
+            keys.play(action,t,std::sin(yaw));
+            nextFrame=0;
+        }
+    }
+    void checkShortcuts(double t){
+        // Check only the down bit. Never register an editing shortcut,
+        // inject a command or consume the original application's input.
+        bool preview=panel.keyPage()&&panel.isOpen()&&panel.window==GetForegroundWindow();
+        if(showingMenu||(!pet.visible&&!preview)){
+            shortcutKeys={};nextKeys=t+.035;
+            return;
+        }
+        auto down=[](int key){return (GetAsyncKeyState(key)&0x8000)!=0;};
+        bool ctrl=down(VK_CONTROL);
+        bool excluded=ctrl&&(down(VK_MENU)||down(VK_LWIN)||down(VK_RWIN));
+        Shortcut action=shortcutKeys.update(ctrl,ctrl&&down(VK_SHIFT),excluded,down);
+        react(action,t,preview);
+        // Even a sleeping pet should notice a short chord. Keep the
+        // animation itself at its low idle rate until an actual press.
+        nextKeys=t+(ctrl?.006:.016);
+    }
+    void graphics(double t){
+        const CursorSample sample=CursorSample::read();
+        const bool exclusive=cursor.needsCheck(t,sample)&&
+            (!space.away()||writing.s.owner!=GetForegroundWindow())&&exclusivePointer(sample.at);
+        renderFrame(t,sample,exclusive);
+    }
+    void resumeFromEditor(double t,V at,V& center,Pose& pose){
+        // The virtual pointer path may have moved a long way during a
+        // selection. Launch a new approach from the actual visible body,
+        // retaining the planted feet and any click or wheel reaction.
+        const Pose& last=space.origin;
+        space.routed=true;
+        center=follow.steps.previous;
+        motion.angle=pose.yaw=std::remainder(last.yaw+last.spin-pose.spin,tau);
+        motion.resetAim(at);motion.holdHeading();
+        motion.gaze.seed(last.gaze);pose.gaze=last.gaze;
+        motion.previousRest.remember(last);
+        motion.sit=pose.sit=last.sit;
+        pose.down=last.down;pose.sleep=last.sleep;pose.settle=last.settle;
+        motion.quickWake(t);
+        follow.started=false;follow.rate={};
+        follow.pursuit.center=center;
+        follow.pursuit.velocity=follow.pursuit.targetVelocity={};
+        follow.pursuit.behind=true;
+        pose.step=last.step;pose.run=last.run;pose.phase=last.phase;
+    }
+    // Live input, the offscreen renderer and regression tests use the same
+    // final path. Nothing may move the rendered body after foot placement.
+    V advancePet(double t,V at,float size,float& zoom,bool loading,RECT zone,Pose& pose){
+        motion.allowShake=config.shake;
+        motion.rest=float(config.rest);motion.response=config.response;
+        motion.precise=config.mode==3||menuZoom.inside;
+        bool staying=busyEditing(at)&&space.away();
+        bool forceRecall=!config.avoidText||(menuZoom.inside&&!staying)||writing.departed;
+        staying=staying&&!forceRecall;
+        if(staying)zoom=1;
+        V path=staying?space.anchor:at;
+        pose=follow.sample(motion,t,path,monitor.dpi,loading&&!staying,size*zoom/monitor.dpi,config.maxSpeed);
+        if(motion.wantSound){play(motion.sound);motion.wantSound=false;}
+        int limit=monitor.target(config.rate);
+        activeHz=motion.lively(t)?limit:std::min(limit,pose.sleep>.96f?18:32);
+        if(!staying)space.prepareAction(t,pose,motion);
+        V center=follow.next(t,path,pose,monitor,size*zoom,Pet(config.pet),false);
+        bool resume=motion.buttons||t-motion.clicked<.095||t-motion.lastScroll<.12;
+        if(space.stage==TextSpace::Following&&!forceRecall&&!resume&&usableField(zone)&&
+           PtInRect(&zone,point(at))&&!TextSpace::overlaps(center,size,zone))
+            space.keepClear(at,center,zone,pose);
+        bool wasAway=space.away();
+        center=space.place(t,at,center,size,monitor.dpi,monitor.work,zone,resume,pose,motion,forceRecall,editingButtons!=0);
+        if(wasAway&&space.stage==TextSpace::Returning&&follow.steps.last>=0)
+            resumeFromEditor(t,at,center,pose);
+        // Keep reactions at the actual pet position, including during text
+        // avoidance. They must never initiate a recall or change the grip.
+        if(config.keyFx&&keys.active(t)){
+            pose.keys=keys.frame(t);
+            activeHz=limit;
+        }
+        center=follow.finish(t,center,at,pose,monitor,size*space.renderScale*zoom,Pet(config.pet),!space.away());
+        if(follow.between&&space.away())motion.lastInput=t;
+        if(space.moving()||menuZoom.moving()||follow.pursuit.behind||follow.between)activeHz=limit;
+        cue.update(t,config.mode,motion,at,follow.pursuit.tip,size,editingButtons!=0);
+        cue.reserve(t,at,motion,pose,space.moving()||follow.between||follow.pursuit.behind);
+        return center;
+    }
+    void renderFrame(double t,const CursorSample& sample,bool exclusive){
+        if(!cursor.update(t,sample,exclusive)){
+            if(pet.visible||mark.layer.visible)hideLayers();
+            activeHz=25;return;
+        }
+        POINT point=sample.at;
+        HMONITOR oldScreen=monitor.which;
+        float oldScale=monitor.dpi;
+        if(monitor.update(point,redisplay)){
+            if(oldScreen!=monitor.which||oldScale!=monitor.dpi){
+                // Keep the last visible body and paw coordinates in virtual
+                // desktop pixels as the pointer crosses a monitor boundary.
+                follow.changeScreen();menuZoom={};space.reset();writing.reset();
+            }
+            panel.refresh=monitor.hz;
+            if(panel.isOpen())panel.redraw();
+        }
+        redisplay=false;
+        if(showingMenu||editing||inPanel(point)||(panel.isOpen()&&GetCapture()==panel.window)){
+            if(pet.visible||mark.layer.visible)hideLayers();
+            motion.resume(t,vec(point));activeHz=30;return;
+        }
+        V at=vec(point);
+        for(int i=0;i<3;i++){
+            bool pressed=GetAsyncKeyState(i==0?VK_LBUTTON:i==1?VK_RBUTTON:VK_MBUTTON)<0;
+            if(bool((motion.buttons|editingButtons)&(1<<i))!=pressed){
+                mouseButton(t,1<<i,pressed,at);
+            }
+        }
+        bool loading=(cursor.shape==wait||cursor.shape==busy)&&
+                     (sample.shown()||t-cursor.missing<.15);
+        float size=std::min(432.f,config.size*monitor.dpi);
+        float zoom=test?1.f:menuZoom.sample(t,point,size/monitor.dpi);
+        bool staying=busyEditing(at)&&space.away();
+        RECT zone{};
+        if(config.avoidText&&!test&&(!menuZoom.inside||staying))
+            zone=writing.check(t,point,cursor.shape,sample.shown(),(motion.buttons|editingButtons)!=0,monitor,size,panel.window,editingButtons!=0);
+        Pose pose;
+        V center=advancePet(t,at,size,zoom,loading,zone,pose);
+        if(!paintPet(center,size,pose,space.renderScale*zoom)){hideLayers();return;}
+        bool ordinary=cursor.shape==arrow||cursor.shape==hand||loading;
+        bool custom=!isolated&&config.mode&&!guard.failed&&ordinary;
+        if(config.mode==3&&space.away())custom=false;
+        int marker=cue.mode;
+        if(!custom){
+            guard.request(false);
+            bool ping=!isolated&&ordinary&&cue.pulse>0&&!space.away()&&!editingButtons;
+            if(!ping||!mark.draw(point,0,monitor.dpi,false,1,cue.pulse))mark.layer.hide();
+        }else if((marker&&!mark.draw(point,marker,monitor.dpi,cue.down,cue.alpha,cue.pulse))||!guard.request(true)){
+            guard.request(false);mark.layer.hide();
+        }else if(!marker)mark.layer.hide();
+        if(t>topDue){
+            // Keep the two transparent windows in order without swapping them
+            // periodically when the marker is already above the pet.
+            HWND front=mark.layer.visible?mark.layer.window:pet.window;
+            if(GetWindow(front,GW_HWNDPREV)||
+               (mark.layer.visible&&GetWindow(pet.window,GW_HWNDPREV)!=front)){
+                pet.raise();mark.layer.raise();
+            }
+            topDue=t+1.35;
+        }
+        if(panel.pointerFailed!=guard.failed){
+            panel.pointerFailed=guard.failed;panel.redraw();
+        }
+    }
+    static void schedule(double& deadline,double t,int hz){
+        double period=1.0/hz;
+        if(deadline<=0||deadline<t-period*1.45)deadline=t+period;
+        else {deadline+=period;if(deadline<t+.00004)deadline+=period;}
+    }
+    void run(){
+        Timer timer;
+        while(running){
+            MSG msg;
+            int batch=0;
+            while(batch++<128&&PeekMessageW(&msg,nullptr,0,0,PM_REMOVE)){
+                if(msg.message==WM_QUIT){running=false;break;}
+                TranslateMessage(&msg);DispatchMessageW(&msg);
+                if(!running)break;
+            }
+            if(!running)break;
+            double t=now();
+            if(writeDue>0&&t>=writeDue){
+                bool failed=!config.save();writeDue=0;
+                if(panel.saveFailed!=failed){panel.saveFailed=failed;panel.redraw();}
+            }
+            if(loud&&t>=checkAudio){
+                bool lost=false;
+                if(config.volume&&!paused)lost=!loud->connect(ctrl);
+                else loud->disconnect();
+                if(lost!=panel.volumeFailed){panel.volumeFailed=lost;panel.redraw();}
+                checkAudio=t+(lost?4:12);
+            }
+            bool watchKeys=config.keyFx&&!paused&&!isolated&&!test;
+            if(watchKeys&&t>=nextKeys)checkShortcuts(t);
+            if(!paused&&!isolated&&t>=nextFrame){
+                graphics(t);
+                schedule(nextFrame,t,std::max(1,activeHz));
+            }
+            bool view=panel.isOpen()&&(panel.playing||panel.tab==3);
+            if(view&&t>=uiDue){
+                RECT area{0,rnd(57*panel.dpi),rnd(Panel::leftW*panel.dpi),rnd(409*panel.dpi)};
+                if(panel.tab==3){
+                    int prev=panel.game.liveClip();
+                    panel.game.advance(t,config);
+                    if(panel.game.engine.wantSound){
+                        play(panel.game.engine.sound);panel.game.engine.wantSound=false;
+                    }
+                    int current=panel.game.liveClip();
+                    if(prev!=current)panel.redraw();
+                    area={0,rnd(61*panel.dpi),rnd(Panel::W*panel.dpi),rnd((current>=0?445:384)*panel.dpi)};
+                }else panel.advance(t);
+                InvalidateRect(panel.window,&area,FALSE);
+                UpdateWindow(panel.window);
+                schedule(uiDue,t,std::min(panel.tab==3?240:120,monitor.target(config.rate)));
+            }
+            double next=(paused||isolated)?t+1:nextFrame;
+            if(watchKeys)next=std::min(next,nextKeys);
+            if(view)next=std::min(next,uiDue);
+            if(writeDue>0)next=std::min(next,writeDue);
+            timer.restUntil(next);
+        }
+    }
+};
+inline LRESULT CALLBACK router(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
+    auto* app=reinterpret_cast<App*>(GetWindowLongPtrW(hwnd,GWLP_USERDATA));
+    if(msg==WM_NCCREATE){
+        app=static_cast<App*>(reinterpret_cast<CREATESTRUCTW*>(lp)->lpCreateParams);
+        if(app)SetWindowLongPtrW(hwnd,GWLP_USERDATA,reinterpret_cast<LONG_PTR>(app));
+    }
+    if(!app)return DefWindowProcW(hwnd,msg,wp,lp);
+    if(hwnd==app->ctrl||!app->ctrl)return app->mainMessage(hwnd,msg,wp,lp);
+    return app->panelMessage(hwnd,msg,wp,lp);
+}
+} // namespace ink
