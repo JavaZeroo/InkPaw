@@ -77,6 +77,40 @@ struct Effects {
             }
         }
     }
+    void impact(){
+        if(p.wave>0&&p.wave<1&&r.rearTap>0&&!p.edgeTap){
+            // The ripple stays on the ground while the wrist withdraws.
+            V center=p.pawPoint({r.s,r.c});
+            float u=1-(1-p.wave)*(1-p.wave),fade=r.rearTap*(1-p.wave);
+            float room=std::max(4.65f,39.f-std::abs(center.x));
+            float rx=std::min(4.65f+22.f*u,room),ry=2.5f+5.6f*u;
+            b.ellipse(center,rx,ry,0,ink,.11f*fade);
+            V from=center+V{rx,0};
+            for(int i=1;i<=26;i++){
+                float a=i*tau/26;
+                V to=center+V{rx*std::cos(a),ry*std::sin(a)};
+                b.line(from,to,.78f,.78f,paper,.85f*fade);
+                from=to;
+            }
+        }
+        if(p.hit>.008f&&!p.edgeTap){
+            V pos{};int count=0;
+            for(const auto& l:r.feet)if(l.swat){pos=pos+r.screen(l.pad);++count;}
+            if(count){
+                pos=pos/float(count);
+                if(r.rearTap>0)pos=p.pawPoint({r.s,r.c});
+                float tilt=std::atan2(std::max(.35f,r.c*.86f),r.s*.85f);
+                for(int j=-2;j<=2;j++){
+                    V v=rot({1,0},tilt+j*.56f);
+                    float length=j==0?4.62f:std::abs(j)==1?2.36f:3.58f;
+                    V a=pos+v*(5.66f+.38f*p.hit+(count-1)*1.62f),z=a+v*(length*p.hit);
+                    float visible=p.hit*(1-.45f*r.rearTap);
+                    b.line(a,z,1.05f,.96f,paper,visible);
+                    b.line(a,z,.59f,.5f,ink,visible);
+                }
+            }
+        }
+    }
     void fx(){
         if(p.load>.01f){
             V a=r.type==XiaoHei?r.facePoint(r.fs*3.1f,-12.1f):r.facePoint(r.fs*4.72f,-5.28f);
@@ -89,21 +123,6 @@ struct Effects {
         }
         if(p.sleep>.001f)sleep();
         if(p.say>.01f)speak();
-        if(p.hit>.008f&&!p.edgeTap){
-            V pos{};int count=0;
-            for(const auto& l:r.feet)if(l.swat){pos=pos+r.screen(l.pad);++count;}
-            if(count){
-                pos=pos/float(count);
-                float tilt=std::atan2(std::max(.35f,r.c*.86f),r.s*.85f);
-                for(int j=-2;j<=2;j++){
-                    V v=rot({1,0},tilt+j*.56f);
-                    float length=j==0?4.62f:std::abs(j)==1?2.36f:3.58f;
-                    V a=pos+v*(5.66f+.38f*p.hit+(count-1)*1.62f),z=a+v*(length*p.hit);
-                    b.line(a,z,1.05f,.96f,paper,p.hit);
-                    b.line(a,z,.59f,.5f,ink,p.hit);
-                }
-            }
-        }
         if(p.hearts>.005f){
             for(int k=0;k<3;k++){
                 float q=fract(p.time*.93f+k/3.f);

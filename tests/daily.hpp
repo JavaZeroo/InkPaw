@@ -129,9 +129,8 @@ static int testEditingFlow(){
         }
         CHECK(!a.editingButtons&&a.space.stage==TextSpace::Following);
         CHECK(!a.follow.between&&!a.follow.pursuit.behind);
-        // A large pet near the top edge can only dock beside the pointer.
-        // Compare with an independent fresh placement on the chosen flank.
-        Follow dock;dock.edgeSide=a.follow.edgeSide;
+        // Compare the returned pet with a fresh stop at the same heading.
+        Follow dock;
         Pose idle;idle.yaw=d.pose.yaw;
         V expected=dock.next(8,d.at,idle,a.monitor,d.px,Pet(a.config.pet));
         if((d.center-expected).len()<.15f*scale)++returns;
@@ -220,8 +219,9 @@ static int testClickRange(){
                 ++close;
             }
             if(d.pose.hit>.6f&&d.pose.reach==1){
-                V toe=pawOnScreen(Rig(d.pose,XiaoHei),d.center,d.px/56,d.pose.left>0?0:1);
-                error=std::max(error,(toe-d.at).len());
+                Rig r(d.pose,XiaoHei);
+                V at=pawOnScreen(r,d.center,d.px/56,0);
+                error=std::max(error,(at-d.at).len());
             }
         }
         CHECK(signaled&&arrival>0&&contact>0);
@@ -231,16 +231,16 @@ static int testClickRange(){
         CHECK(d.app.motion.clickResponse==Motion::InStride);
         d.frame(3.19);CHECK(d.pose.scoop>.98f&&d.pose.paw==0);++medium;
     }
-    printf("Range: %d far, %d medium, %d near. Extra chase %.3f ms, contact error %.6f px. Cue %d visible / %d hidden.\n",distant,medium,close,worst*1000,error,visible,hidden);
+    printf("Range: %d far, %d medium, %d near. Extra chase %.3f ms, pad error %.6f px. Cue %d visible / %d hidden.\n",distant,medium,close,worst*1000,error,visible,hidden);
     CHECK(worst<.05001&&error<.001f);
     return contacts.report("Click range");
 }
 
-// Inspect real alpha both before and after the local fallback. A good dock
-// must clear solid fur by placement alone on a normal desktop.
+// Check the projection independently of the click effects. A back-facing
+// cat covers the target; no per-pixel hole or sideways detour is needed.
 static int testSafeDock(){
-    int poses=0,ordinary=0,occupied=0,obstructed=0,clipped=0,turns=0;
-    int nearEdge=0,small=0;
+    int poses=0,ordinary=0,covered=0,turns=0;
+    int nearEdge=0,small=0,back=0;
     std::vector<Color> pixels;
     float shake=0;
     for(Pet kind:petOrder)for(float logical:{40.f,68.f,84.f,132.f,208.f})
@@ -257,12 +257,12 @@ static int testSafeDock(){
         DesktopTrace d(at,dir*pi/4,logical,dpi,kind,3);
         d.app.monitor.work=d.app.monitor.screen=screen;
         d.frame(0);
-        int side=d.app.follow.edgeSide;
+        float heading=d.pose.yaw;
         V settled=d.center;
         for(int i=1;i<=36;i++){
             d.at=at+V{float(i%3-1),float((i/3)%3-1)};
             d.frame(i/120.);
-            if(side&&side!=d.app.follow.edgeSide)++turns;
+            if(std::abs(angleDiff(d.pose.yaw,heading))>.001f)++turns;
             shake=std::max(shake,(d.center-settled).len()/dpi);
         }
         d.at=at;
@@ -275,28 +275,28 @@ static int testSafeDock(){
             d.frame(t);
             V origin=vec(point(d.center))-V{float(half),float(up)};
             d.app.artist.paint(pixels.data(),w,h,d.px,d.center-origin,d.pose,d.app.config.style());
-            auto overlap=[&](unsigned opacity){
-                int radius=int(std::ceil(12*dpi));
-                int cx=rnd(at.x-origin.x),cy=rnd(at.y-origin.y);
-                for(int y=std::max(cy-radius,0);y<std::min(cy+radius,h);++y)
-                    for(int x=std::max(cx-radius,0);x<std::min(cx+radius,w);++x)
-                        if((pixels[y*w+x]>>24)>=opacity)return true;
-                return false;
-            };
-            if(station==0)++ordinary;
-            else if(station==6)++small;
-            else ++nearEdge;
-            if(overlap(128)){
-                if(station==0){
-                    if(occupied++<5)printf("Dock %d %.0f dir %d %.2fx t %.1f\n",kind,logical,dir,dpi,t);
-                }else ++clipped;
+            // A display edge crops the image but never offsets the click.
+            CHECK((d.center+restingTip(forward(heading))*(size/56)-at).len()<.002f);
+            if(station==0){
+                if(dir==4&&isCat(kind)&&t==1.){
+                    V local=at-origin;
+                    int ix=rnd(local.x),iy=rnd(local.y);
+                    CHECK(ix>=0&&ix<w&&iy>=0&&iy<h);
+                    ++back;
+                    if((pixels[iy*w+ix]>>24)>190)++covered;
+                    CHECK(std::abs((at.y-d.center.y)*56/size-11.13f)<.002f);
+                }
+                ++ordinary;
+            }else if(station==6)++small;
+            else {
+                if(station==5&&(dir==0||dir==4))CHECK(std::abs(d.center.x-at.x)<.01f);
+                ++nearEdge;
             }
-            d.app.cue.clearTarget(pixels.data(),w,h,point(origin),dpi);
-            if(overlap(1))++obstructed;
             ++poses;
         }
     }
-    printf("Dock: %d poses (%d center, %d edge, %d compact), %d central / %d constrained overlaps before fallback, %d after. %.5f DIP tremor, %d flank flips.\n",poses,ordinary,nearEdge,small,occupied,clipped,obstructed,shake,turns);
-    CHECK(!occupied&&!obstructed&&!turns&&shake<.001f);
+    printf("Dock: %d poses (%d center, %d edge, %d compact), %d/%d rear stops over target, %.5f DIP tremor, %d turns.\n",
+           poses,ordinary,nearEdge,small,covered,back,shake,turns);
+    CHECK(back>0&&covered==back&&!turns&&shake<.001f);
     return 0;
 }

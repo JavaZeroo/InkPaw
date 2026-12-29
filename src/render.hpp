@@ -9,10 +9,15 @@ struct Artist {
         canvas.begin(dst,width,height,size/56.f,center);
         Rig rig(pose,style.pet);
         Animal pet(canvas,rig,style);
+        Effects effects{canvas,rig,pose};
+        bool contact=extras&&(pose.hit>.008f||(pose.wave>0&&pose.wave<1));
+        // In rear views the body naturally occludes the landing and ripple.
+        if(contact&&rig.rearTap>0)effects.impact();
         bool keys=extras&&(pose.keys.current.weight>0||pose.keys.previous.weight>0);
         if(keys)KeyProps{canvas,rig}.paint(true);
         pet.paint();
-        if(extras)Effects{canvas,rig,pose}.fx();
+        if(contact&&rig.rearTap==0)effects.impact();
+        if(extras)effects.fx();
         if(keys)KeyProps{canvas,rig}.paint(false);
     }
 };

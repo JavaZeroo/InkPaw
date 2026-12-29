@@ -10,7 +10,7 @@ struct Playground {
     inline static constexpr Clip acts[count]={Walk,Left,Right,Both,Drag,Loading,Roll,Call,Purr,Dizzy,Sleep};
     inline static constexpr float fractions[count]={.39f,.24f,.24f,.24f,.6f,.44f,.53f,.57f,.37f,.66f,.26f};
     Motion engine;
-    Follow follow;
+    Follow follow{Follow::Enclosed};
     PointerCue cue;
     MenuZoom zoom;
     Monitor region;
@@ -217,7 +217,6 @@ struct Playground {
         Pet kind=Pet(config.pet);
         position=follow.finish(t,to,mouse,pose,region,size,kind,track,track&&!holding);
         cue.update(t,config.mode,engine,mouse,follow.pursuit.tip,size);
-        cue.reserve(t,mouse,engine,pose,!over||!track||holding||follow.between||follow.pursuit.behind);
         if(!track&&pose.gripping){
             Rig grip(pose,kind);V hands{};
             for(const auto& leg:grip.feet)if(leg.front)hands=hands+grip.screen(leg.pad)*.5f;

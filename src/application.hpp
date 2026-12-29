@@ -467,7 +467,6 @@ struct App {
         if(!pet.frame.resize(2*half,up+below))return false;
         POINT xy=point(center);xy.x-=half;xy.y-=up;
         artist.paint(pet.frame.pixels,pet.frame.width,pet.frame.height,size*renderScale,center-vec(xy),pose,config.style());
-        cue.clearTarget(pet.frame.pixels,pet.frame.width,pet.frame.height,xy,monitor.dpi);
         return pet.present(xy);
     }
     void react(Shortcut action,double t,bool preview){
@@ -560,7 +559,6 @@ struct App {
         if(follow.between&&space.away())motion.lastInput=t;
         if(space.moving()||menuZoom.moving()||follow.pursuit.behind||follow.between)activeHz=limit;
         cue.update(t,config.mode,motion,at,follow.pursuit.tip,size,editingButtons!=0);
-        cue.reserve(t,at,motion,pose,space.moving()||follow.between||follow.pursuit.behind);
         return center;
     }
     void renderFrame(double t,const CursorSample& sample,bool exclusive){

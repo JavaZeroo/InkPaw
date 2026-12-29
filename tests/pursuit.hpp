@@ -110,7 +110,7 @@ static int testAdaptiveSpeed(){
                     }
                     if(i==hz*4&&route!=4){
                         CHECK(!f.pursuit.behind&&p.step<.015f);
-                        CHECK((c-at+restingTip(forward(p.yaw),size)*(px/56)).len()/dpi<.20f);
+                        CHECK((c-at+restingTip(forward(p.yaw))*(px/56)).len()/dpi<.20f);
                     }
                     last=c;
                 }

@@ -45,7 +45,9 @@ static int testTapHeading(){
                 V touch{};float n=0;
                 for(auto& l:rig.feet)if(l.swat){touch=touch+rig.screen(l.pad);n++;}
                 CHECK(n==(bit>2?2.f:1.f));
-                worst=std::max(worst,(center+touch*(scale/n)-at).len()/dpi);
+                V hit=center+touch*(scale/n);
+                CHECK((touch/n-p.pawPoint(forward(p.yaw))).len()<.001f);
+                worst=std::max(worst,(hit-at).len()/dpi);
                 impact=true;
             }
             if(i>.56*hz)CHECK(!p.left&&!p.right&&!p.hit);
@@ -57,12 +59,14 @@ static int testTapHeading(){
     CHECK(worst<.001f&&maxTurn<.0001f);
     // A second press must start at the current wrist, including switches
     // of paw. The drag threshold should not snap a raised paw to neutral.
+    for(float yaw:{pi*.5f,pi*.75f,pi,-pi*.75f})
     for(int b:{1,2,4})for(double u:{.045,.084,.145,.177,.226,.26}){
         Motion m;V at{200,200};m.start(0,at);
-        m.angle=pi*.5f;m.resetAim(at);
+        m.angle=yaw;m.resetAim(at);
         m.button(.01,1,true,at);m.button(.015,1,false,at);
         Pose a=m.update(u,at);m.button(u,b,true,at);
         Pose p=m.update(u,at);
+        CHECK((Rig(a,Ink).head-Rig(p,Ink).head).len()<.001f);
         for(int j:{0,1}){
             auto gap=pawOnScreen(Rig(a,Ink),{},1,j)-pawOnScreen(Rig(p,Ink),{},1,j);
             CHECK(gap.len()<.001f);
@@ -73,7 +77,7 @@ static int testTapHeading(){
         Pose end=m.update(u+.29,at+V{5,0});
         CHECK(!end.left&&!end.right&&!end.hit);
     }
-    std::printf("PASS: %d taps, max turn %.5f deg, minimum first-frame travel %.3f px, contact error %.5f px. Repeat and drag transitions.\n",
+    std::printf("PASS: %d taps, max turn %.5f deg, minimum first-frame travel %.3f px, pad error %.5f px. Repeat and drag transitions.\n",
                 trials,maxTurn*180/pi,minMotion,worst);
     return 0;
 }

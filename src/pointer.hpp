@@ -142,32 +142,6 @@ struct PointerCue {
     int mode=0;
     float alpha=1,pulse=0;
     bool down=false;
-    V hot{};
-    float clearance=0;
-    void reserve(double t,V at,const Motion& m,const Pose& pose,bool moving){
-        hot=at;
-        float quiet=sm(.10f,.27f,float(t-m.lastMove));
-        float release=sm(.02f,.10f,float(t-m.clicked));
-        float occupied=std::max({pose.paw,pose.drag,pose.ball,pose.fall,pose.purr});
-        clearance=(!moving&&!m.buttons)?quiet*release*(1-sm(0,.12f,occupied)):0;
-    }
-    // If a monitor constraint leaves no safe flank, fade only the pixels
-    // intruding on the target. Never move the bitmap or any planted foot.
-    void clearTarget(Color* pixels,int w,int h,POINT origin,float dpi)const{
-        if(clearance<=0)return;
-        int x0=rnd(hot.x)-origin.x,y0=rnd(hot.y)-origin.y;
-        int inner=int(std::ceil(12*dpi)),outer=inner+std::max(4,rnd(7*dpi));
-        if(x0+outer<=0||y0+outer<=0||x0-outer>=w||y0-outer>=h)return;
-        for(int y=std::max(0,y0-outer);y<std::min(h,y0+outer);y++)
-            for(int x=std::max(0,x0-outer);x<std::min(w,x0+outer);x++){
-                Color& v=pixels[y*w+x];
-                if(!v)continue;
-                float dx=std::max(0.f,std::abs(x+.5f-x0)-inner);
-                float dy=std::max(0.f,std::abs(y+.5f-y0)-inner);
-                float opacity=1-clearance*(1-sm(0,float(outer-inner),std::sqrt(dx*dx+dy*dy)));
-                v=attenuate(v,rnd(255*opacity));
-            }
-    }
     void update(double t,int style,const Motion& m,V at,V tip,float size,bool held=false){
         float distance=(tip-at).len();
         if(!trailing&&distance>size*.85f)trailing=true;
@@ -246,22 +220,33 @@ struct Marker {
 // Only a sustained drag can move the shoulders around the planted front feet.
 // A tap aims the wrist from the current position without retargeting the body.
 struct Follow {
+    // The desktop has the same projected stop even at the display edge.
+    // The enclosed settings playground must fit inside its own canvas.
+    enum Bounds { Desktop, Enclosed };
+    Bounds bounds=Desktop;
+    Follow()=default;
+    explicit Follow(Bounds area):bounds(area){}
     Footwork steps;
     Pursuit pursuit;
     V offset{},rate{};
     float gripWeight=0;
     V gripPoint{};
     bool hadGrip=false;
-    int edgeSide=0;
     bool started=false,between=false;
     double last=0;
-    void reset(){started=between=hadGrip=false;offset=rate={};gripWeight=0;edgeSide=0;steps.reset();pursuit.reset();}
+    void reset(){started=between=hadGrip=false;offset=rate={};gripWeight=0;steps.reset();pursuit.reset();}
     void changeScreen(){
-        started=hadGrip=false;offset=rate={};edgeSide=0;
+        started=hadGrip=false;offset=rate={};
         if(pursuit.ready&&steps.last>=0){
             pursuit.center=pursuit.target=steps.previous;
             pursuit.velocity=pursuit.targetVelocity={};pursuit.behind=true;
         }
+    }
+    void aim(Pose& p,V at,V center,float size,const Monitor& mon)const{
+        if(bounds==Desktop){p.aim(at,center,size);return;}
+        V low{float(mon.screen.left),float(mon.screen.top)};
+        V high{float(mon.screen.right),float(mon.screen.bottom)};
+        p.aim(at,center,size,(low-center)*(56.f/size),(high-center)*(56.f/size));
     }
     // Text avoidance, popup scaling and monitor changes happen after the
     // spring. Apply the same constraint to that final route. Never ask
@@ -296,12 +281,8 @@ struct Follow {
                 }
             }
         }
-        if(retarget&&(p.left||p.right)){
-            V low{float(mon.screen.left),float(mon.screen.top)};
-            V high{float(mon.screen.right),float(mon.screen.bottom)};
-            p.aim(at,center,size,(low-center)*(56.f/size),(high-center)*(56.f/size),mon.dpi);
-        }
-        pursuit.tip=center+restingTip(forward(p.yaw),size/mon.dpi)*(size/56);
+        if(retarget&&(p.left||p.right))aim(p,at,center,size,mon);
+        pursuit.tip=center+restingTip(forward(p.yaw))*(size/56);
         pursuit.validTip=true;
         pursuit.edgeDock=pursuit.edgeDock&&following&&!between&&!pursuit.behind;
         steps.place(t,center,size,p,kind);
@@ -318,7 +299,7 @@ struct Follow {
         // Aim the feet at the pointer. Facing up foreshortens the ground
         // plane; it must not flip the entire body below the hot spot.
         V path=mix(V{fx,fy},pose.lead,pose.moving);
-        V goal=restingTip(path,size/mon.dpi)*-1.f;
+        V goal=restingTip(path)*-1.f;
         goal.x-=1.1f*path.x*pose.run;
         float close=pose.drag;
         V rawGrip=goal;pose.gripOffset={};
@@ -331,26 +312,30 @@ struct Follow {
             if(n)rawGrip=point*(-1.f/n)-V{fx,fy}*4.f;
         }
         V base=at;
-        // Allow enough space for the extended tail, a raised ear, impact
-        // accents below the toes and a speech bubble above the head.
-        bool cat=isCat(kind);
-        float half=kind==XiaoHei?44.f:cat?41.5f:43.f;
-        float reach=std::max({half,mix(half,cat?57.f:56.f,pose.run),
-                mix(half,55.f,pose.say),mix(half,54.f,pose.fall)});
-        float up=cat?std::max({54.f,47.f+8.f*pose.hearts,46.f+18.f*sm(0,.76f,pose.say)})
-                    :std::max({47.f,47.f+7.f*pose.hearts,46.f+17.f*pose.say});
-        float down=38.f+6.f*pose.fall+(cat?2.f*pose.ball:0.f);
-        auto edge=[](float rel,float low,float high){
-            return low>high?(low+high)*.5f:std::clamp(rel,low,high);
-        };
+        // The preview has a physical frame. Do not apply this clamp to
+        // desktop coordinates, even at the top or across two displays.
+        float half=0,up=0,down=0;
+        if(bounds==Enclosed){
+            bool cat=isCat(kind);
+            float side=kind==Doxie?47.f:kind==XiaoHei?45.5f:cat?41.5f:43.f;
+            half=std::max({side,mix(side,cat?57.f:56.f,pose.run),
+                mix(side,55.f,pose.say),mix(side,54.f,pose.fall)});
+            up=cat?std::max({54.f,47.f+8.f*pose.hearts,46.f+18.f*sm(0,.76f,pose.say)})
+                  :std::max({47.f,47.f+7.f*pose.hearts,46.f+17.f*pose.say});
+            down=38.f+6.f*pose.fall+(cat?2.f*pose.ball:0.f);
+        }
         auto safe=[&](V off){
-            float x=reach*k+1.5f;
+            if(bounds==Desktop)return off;
+            auto edge=[](float rel,float low,float high){
+                return low>high?(low+high)*.5f:std::clamp(rel,low,high);
+            };
+            float x=half*k+1.5f;
             return V{edge(base.x+off.x,mon.screen.left+x,mon.screen.right-x),
                      edge(base.y+off.y,mon.screen.top+up*k+1.5f,mon.screen.bottom-down*k-1.5f)}-base;
         };
-        if(close>.001f){
+        if(bounds==Enclosed&&close>.001f){
             // A screen clamp can put the wrists far from the hot spot even
-            // after the body reaches the constrained goal. Keep a safe flank
+            // after the body reaches the constrained goal. Keep walking
             // until the grip is attainable, then blend back into the pull.
             V contact=rawGrip*k;
             float miss=(contact-safe(contact)).len()/size;
@@ -360,25 +345,10 @@ struct Follow {
         }
         V to=mix(goal,rawGrip,close)*k;
         base=at-pose.trail*(k*(1-close));
-        // At the top edge, pick a flank with space and commit to it
-        // through small reversals. Only the target changes; travel is
-        // still constrained by pursuit and the final contact solver.
-        float headroom=base.y-mon.screen.top-(up*k+1.5f);
-        float sideRoom=43.5f*k+15.f*mon.dpi;
-        float need=sideRoom+reach*k+2;
-        float left=base.x-mon.screen.left,right=mon.screen.right-base.x;
-        float band=std::max(10.f*mon.dpi,size*.38f);
-        float edgeWeight=1-sm(-to.y,-to.y+band,headroom);
-        if(edgeWeight>0&&close<.999f){
-            if(!edgeSide)edgeSide=std::abs(fx)>.27f?(fx>0?-1:1):(right>=left?1:-1);
-            if((edgeSide<0?left:right)<need&&
-               (edgeSide<0?right:left)>need+size*.32f)edgeSide=-edgeSide;
-            to.x=mix(to.x,sideRoom*edgeSide,edgeWeight*(1-close));
-        }else if(headroom>-to.y+band+size*.1f)edgeSide=0;
         to=safe(to);
         // Record the constraint, not just the distance to the pointer.
-        // A pet waiting at its monitor-safe stop is not still catching up.
-        pursuit.edgeDock=close<.001f&&pose.moving<.01f&&(to-goal*k).len()>.1f*mon.dpi;
+        // A pet waiting at a preview boundary has finished its approach.
+        pursuit.edgeDock=bounds==Enclosed&&close<.001f&&pose.moving<.01f&&(to-goal*k).len()>.1f*mon.dpi;
         if(!started){offset=to;started=true;}
         // Let the shoulders turn around a planted grip. Filtering the
         // fully constrained paw a second time would make it slide on reversal.
@@ -419,12 +389,8 @@ struct Follow {
         if(pose.gripping){hadGrip=pose.drag>.96f;gripPoint=at;}
         else if(!pursuit.behind&&pose.drag<.001f)hadGrip=false;
         pose.bounding=pursuit.behind&&(pursuit.target-center).len()>size*1.55f;
-        if(pose.left||pose.right){
-            V low{float(mon.screen.left),float(mon.screen.top)};
-            V high{float(mon.screen.right),float(mon.screen.bottom)};
-            pose.aim(at,center,size,(low-center)/k,(high-center)/k,mon.dpi);
-        }
         if(placeFeet)return finish(t,center,at,pose,mon,size,kind);
+        if(pose.left||pose.right)aim(pose,at,center,size,mon);
         return center;
     }
 };

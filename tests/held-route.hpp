@@ -64,7 +64,8 @@ static int testHeldRoutes(){
         CHECK(!d.app.follow.pursuit.behind&&wristError(d)<.01f);
     }
     CHECK(minGrip>.99f&&offset<.001f);
-    // A monitor constraint cannot make an unattainable grip look planted.
+    // A desktop grip keeps the pointer at the wrists even if part of
+    // the body is beyond the upper edge of the visible screen.
     for(int hz:{60,120,240})for(int mode:{1,3}){
         DesktopTrace d({500,20},pi/2,84,1,XiaoHei,mode);
         d.app.monitor.screen=d.app.monitor.work={0,0,1920,1080};
@@ -74,13 +75,13 @@ static int testHeldRoutes(){
             d.at.x=500+std::round(510.f*sat(float(t/.43)));
             d.frame(t,{},false,&feet);
             if(t>=2){
-                CHECK(d.pose.gripping&&d.pose.drag<.01f&&wristError(d)>d.size*.5f);
+                CHECK(d.pose.gripping&&d.pose.drag>.99f&&wristError(d)<.001f);
                 ++edges;
             }
         }
     }
-    // The transition between docking above and beside the target magnifies
-    // jitter if precise mode bypasses the spatial tolerance.
+    // A few pixels of vertical noise near the monitor limit must not
+    // steer the pet to one side or drag its supporting feet.
     for(int hz:{60,120,240,540})for(int mode:{1,3})for(float size:{40.f,84.f,208.f})
     for(int dir:{0,2,4,-2}){
         V start{700,size==40?85.f:size==84?155.f:397.f};
@@ -88,13 +89,13 @@ static int testHeldRoutes(){
         d.app.monitor.screen=d.app.monitor.work={0,0,1920,1080};
         feet.start();d.frame(0);
         V c=d.center;
-        int side=d.app.follow.edgeSide;
+        float heading=d.pose.yaw;
         for(int i=1;i<=hz*2;++i){
             double t=double(i)/hz;
             float u=7*pi*float(t);
             d.at=start+V{std::round(2.7f*std::cos(u)),std::round(2.9f*std::sin(u))};
             d.frame(t,{},false,&feet);
-            CHECK(d.app.follow.edgeSide==side);
+            CHECK(std::abs(angleDiff(d.pose.yaw,heading))<.001f);
             tremor=std::max(tremor,(d.center-c).len());++still;
         }
     }
@@ -104,5 +105,3 @@ static int testHeldRoutes(){
     CHECK(tremor<.001f);
     return feet.report("Held routing and grip");
 }
-
-

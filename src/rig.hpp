@@ -22,7 +22,6 @@ inline float stanceWidth(Pet pet){return pet==Hamster?4.8f:isCat(pet)?6.57f:5.f;
 // A three-quarter view shows less of the cat's back. Apply the same
 // projection to the rest pose and to future foot targets. Planted feet
 // stay at their original screen positions while the shoulders turn.
-inline float quarterView(float s,float c){return 4.f*s*s*c*c;}
 inline Joint homeFoot(Pet pet,bool front,float side,float s,float c){
     float depth=spineLength(pet);
     if(isCat(pet))depth*=1-.334f*quarterView(s,c);
@@ -42,7 +41,7 @@ struct Rig {
     Pet type;
     bool cat,dog,ham,rab;
     float t,s,c,yaw,face,fc,fs,tilt,dip;
-    float glance=0,eyeLead=0;
+    float glance=0,eyeLead=0,rearTap=0,counterLean=0;
     float bob,breathe,dash,idle,stretch,up,smack,walk,kneel,tuck,fold,fall,air,pull;
     float headRad,headTall,earFlex,torsoWidth,bodyLong,legTall;
     V head,body,centre,hip,breast;
@@ -64,6 +63,10 @@ struct Rig {
         // roll rotates the tucked skeleton in the screen plane only.
         yaw=p.yaw+p.spin;
         s=std::sin(yaw);c=std::cos(yaw);
+        if(p.left||p.right){
+            rearTap=rearStrike(c);
+            counterLean=(p.left-p.right)*rearTap*(p.lift+.16f*p.reach);
+        }
         float orient=std::clamp(2.52f*s,-1.f,1.f);
         breathe=mix(std::sin(tau*t/4.f),std::sin(tau*t/3.6f),p.sleep);
         kneel=p.down*(1-fall)*(1-tuck);
@@ -152,16 +155,27 @@ struct Rig {
         // target around. Rear feet and hip share the same translation.
         pelvis.f-=4.75f*gripHead;
         chest.f-=4.75f*gripHead;
-        // Fold the shoulder into the extra reach instead of lengthening
-        // the forearm by the full amount of the clearance.
+        // Let the shoulder follow the wrist as the paw touches down.
         float followThrough=sm(0,.92f,p.reach);
-        float dipToTarget=std::min(11.6f,2.5f+std::max(0.f,p.aimOffset.y)*.53f)*followThrough;
+        float dipToTarget=std::min(11.6f,2.5f+std::max(0.f,p.aimOffset.y)*.53f*(1-rearTap))*followThrough;
         float lean=followThrough*(2.8f+2.2f*s*s);
         chest.z-=dipToTarget;
         chest.f+=lean;
         skull.f+=lean*.75f;
         skull.z-=dipToTarget*.88f;
         pelvis.z-=dipToTarget*.19f;
+        // Shift weight onto the opposite side during pickup. The feet and
+        // heading have their own constraints and never pivot with the neck.
+        pelvis.s-=2.34f*counterLean;
+        chest.s-=2.82f*counterLean;
+        skull.s-=3.58f*counterLean;
+        if(cat&&rearTap>0){
+            // The head settles a little later than the pad. Absorb the
+            // landing through the neck and chest, never the foot anchors.
+            float compression=rearTap*p.compression*(1-kneel);
+            chest.z-=1.78f*compression;
+            skull.z-=5.1f*compression;
+        }
         skull.f+=p.attention*1.05f;
         skull.z+=p.attention*1.10f;
         skull=mix(skull,{16.7f-10.1f*gripHead,side,14.84f+std::sin(3.3f*t)*.57f+
@@ -218,7 +232,7 @@ struct Rig {
         tilt=.036f*std::sin(t*pi)+.041f*sway+.119f*p.bank;
         tilt+=s*(.10f*smack-.194f*up-.39f*p.meow+.163f*stretch-.113f*p.rebound);
         tilt+=orient*((.062f+.217f*std::abs(c))*kneel*(1-p.peek)+2.28f*fall+.54f*tuck);
-        tilt+=(p.left-p.right)*.069f*p.lift;
+        tilt+=(p.left-p.right)*.069f*p.lift+.119f*counterLean;
         if(cat)tilt+=.072f*s*idle+.072f*std::sin(glance)*nod+
                      .096f*s*kneel*p.gaze.amount*(1-p.peek);
         dip=1.12f*smack+.45f*stretch+.84f*kneel-2.04f*p.meow-1.72f*p.yawn-.75f*up-1.32f*p.peek;
@@ -242,12 +256,6 @@ struct Rig {
         solveTail();
     }
     float depth(Joint j)const{return j.f*c-j.s*s+.08f*j.z;}
-    // Move a joint in the camera plane without moving the torso or
-    // changing the joint's depth along the ground.
-    Joint displace(Joint j,V v)const{
-        v=rot(v,-p.roll);
-        return j+Joint{v.x*s,v.x*c,-v.y/.948f};
-    }
     V screen(Joint j)const{
         V v=projectJoint(j,s,c);v.y-=air;
         V centreRoll{0,8.8f-air};
@@ -357,52 +365,60 @@ struct Rig {
             // Invert the camera projection for the final two coordinates.
             // Moving along screen-right preserves depth, so a side view
             // needs no body turn or translation to hit the same pixel.
-            V tip=wristTip({s,c})+p.aimOffset;
+            V tip=p.pawPoint({s,c});
             tip=tip+V{4.3f*c,-3.45f*s}*(side*p.pair());
             Joint landing{29.2f,0,3.4f};
-            V correction=tip-screen(landing);
-            landing=displace(landing,correction);
+            V correction=rot(tip-screen(landing),-p.roll);
+            landing=landing+Joint{correction.x*s,correction.x*c,-correction.y/.948f};
+            if(rearTap>0){
+                // Invert the ground projection for a short, foreshortened
+                // strike with the pad resting on the floor.
+                V pivot{0,8.8f-air};
+                V q=rot(tip-centre-pivot,-p.roll)+pivot;
+                float depth=(q.y+air+.948f*3.42f-24.f)/.337f;
+                landing=mix(landing,{q.x*s+depth*c,q.x*c-depth*s,3.42f},rearTap);
+            }
             // Expose the wrist in front and rear views. In profile the
             // far arm reaches forward while the near arm bends towards us.
             float extend=sm(.68f,.995f,side*s);
             Joint raised{3.15f+25.7f*extend,side*(25.1f-8.7f*extend),34.6f+2.65f*extend};
+            if(cat&&rearTap>0){
+                // Keep the lifted pad just outside the shoulder in projection.
+                // A diagonal view shortens the gap between wrist and cheek.
+                float width=21.35f;
+                if(type==XiaoHei)width+=3.95f*sm(.05f,.36f,-side*s);
+                float dx=(-side*width-screen(raised).x)*rearTap;
+                raised=raised+Joint{dx*s,dx*c,(3.6f-2.65f*side*s)*rearTap};
+            }
             // In profile the distant wrist used to disappear behind the
             // cheek. Lift past its silhouette without turning the body.
             float clear=sm(.08f,.57f,side*s)*sm(-.48f,.05f,c);
             if(clear>0){
                 V target{std::clamp(head.x+side*(headRad+4.3f),-36.f,36.f),head.y+11.7f};
-                V extra=(target-screen(raised))*clear;
-                raised=displace(raised,extra);
+                V extra=rot(target-screen(raised),-p.roll)*clear;
+                raised=raised+Joint{extra.x*s,extra.x*c,-extra.y/.948f};
             }
-            // From behind, a straight interpolation crosses the rump and
-            // appears to grow out of a hind paw. Sweep the wrist outside
-            // the flank and lead it back to the exact down point. The
-            // outward term vanishes at both ends, including on a rebound.
-            float rear=sm(.23f,.79f,-c);
-            float outward=-side;
-            if(rear>0){
-                float lateral=std::max(0.f,outward*s);
-                V peak{outward*(24.5f+7.5f*lateral),-.85f+2.f*lateral};
-                if(p.edgeTap&&tip.y<9.f)peak.y=mix(peak.y,16.f,sm(-9.f,17.f,9.f-tip.y));
-                raised=displace(raised,(peak-screen(raised))*rear);
-                float expose=rear*weight*p.paw;
-                V offset{outward*(2.25f+.9f*p.reach),-1.9f*p.reach};
-                l.root=displace(l.root,offset*expose);
+            // A waking cat still has its cheek near the floor. Expose
+            // just the rising wrist, never lengthen the downward stroke.
+            if(cat&&kneel>0&&rearTap>0){
+                V at=screen(raised);
+                float expose=std::max(0.f,headRad+2.5f+side*(at.x-head.x));
+                float dx=-side*std::min(12.f,expose)*rearTap*sm(.01f,.36f,kneel);
+                raised=raised+Joint{dx*s,dx*c,0};
             }
             l.pad=l.pad+(raised-l.pad)*(p.lift*weight)+(landing-l.pad)*(p.reach*weight);
+            // Lift between contact and home even if both are on the floor.
+            l.pad.z+=rearTap*weight*14.f*p.reach*sat(1-p.lift-p.reach);
+            if(p.reach*weight>.966f){
+                // Finish the lateral travel just before ground contact and
+                // lift vertically before withdrawing. At high refresh rates
+                // the last airborne sample can already look flat.
+                V v=rot(tip-screen(l.pad),-p.roll)*sm(.966f,.993f,p.reach*weight);
+                l.pad=l.pad+Joint{v.x*s+v.y*c/.337f,v.x*c-v.y*s/.337f,0};
+            }
             float flex=sm(.24f,.96f,p.reach)*weight;
             Joint elbow=mix(l.root,l.pad,.53f)+Joint{-1.5f*p.lift-3.9f*flex,
                                    side*(1.7f*p.lift+2.45f*flex),-2.5f*p.lift-.55f*flex};
-            if(rear>0){
-                float across=sm(0,26.f,tip.x*outward);
-                float arc=4*p.reach*(1-p.reach)*weight*rear;
-                float low=sm(5.f,30.f,tip.y);
-                float width=mix(5.f,10.f,low)*(1-.78f*across);
-                l.pad=displace(l.pad,{outward*width*arc,-arc*1.4f});
-                V bridge=mix(screen(l.root),screen(l.pad),.52f);
-                V bend{outward*(2.9f+flex*8.45f*low*(1-.94f*across)),2.65f-4.25f*flex};
-                elbow=displace(elbow,(bridge+bend-screen(elbow))*rear);
-            }
             l.knee=mix(l.knee,elbow,p.paw*weight);
         }else if(front){
             l.pad.f-=1.65f*up;
@@ -448,7 +464,7 @@ struct Rig {
             l.pad=l.pad+offset;
             l.knee=l.knee+offset*.54f+Joint{front?-.48f*pin.rise:.57f*pin.rise,0,.21f*pin.rise};
         }
-        l.depth=depth(l.root)+.09f*depth(l.pad)+weight*22*p.paw;
+        l.depth=depth(l.root)+.09f*depth(l.pad)+weight*22*p.paw*(1-rearTap);
     }
     void solveTail(){
         float wag=std::sin(t*2.67f+.38f)+.54f*std::sin(t*4.1f);
@@ -510,6 +526,7 @@ struct Rig {
         // keep their silhouette throughout the strike.
         d.z+=2.7f*smack-1.9f*up;u.z+=1.6f*smack-1.1f*up;
         d.f+=2.f*smack-1.2f*up;
+        d.s-=5.8f*counterLean;u.s-=3.1f*counterLean;
         d.f+=1.15f*stretch;d.z+=3.3f*stretch;
         float counter=std::sin(tau*p.pullPhase-.58f)*pull;
         u.s-=counter*2.25f;d.s-=counter*3.7f;
@@ -567,6 +584,7 @@ struct Rig {
                     V b1=base+V{7.5f,6.04f};
                     V b2=base+V{24.1f+1.3f*wag,12.54f-3.2f*walk};
                     V tip=base+V{27.9f+1.65f*wag,1.8f+3.12f*curl-3.5f*stride*walk};
+                    tip.y-=4.85f*counterLean;
                     V arc=base*(j*j*j)+b1*(3*j*j*k)+b2*(3*j*k*k)+tip*(k*k*k);
                     tail[i]=mix(tail[i],arc,straight);
                 }

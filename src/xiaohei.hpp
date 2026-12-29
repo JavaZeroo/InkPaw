@@ -151,11 +151,11 @@ struct XiaoArt {
         float outline=mix(.72f,1,seat)*visible*sm(0,.31f,active);
         path.stroke(black,.96f,outline);
     }
-    void paint()const{
+    void paint(bool outline)const{
         bool tailForward=(r.c<-.32f&&r.tuck<.3f)||r.kneel>.43f;
         bool reverse=r.fc<-.34f&&r.kneel<.12f&&r.fall<.22f&&r.tuck<.23f;
         auto foremost=[&](const Leg& l){
-            if(l.swat&&p.paw>.015f)return true;
+            if(l.swat&&p.paw>.015f&&r.rearTap<.01f)return true;
             if(!l.front&&r.idle>.65f)return (-l.side*r.s>0||r.c>.5f)&&r.c>-.45f;
             return l.depth>=2.3f;
         };
@@ -167,6 +167,10 @@ struct XiaoArt {
         for(const auto& l:r.feet)if(foremost(l))leg(l,true);
         if(tailForward)tail(true);
         if(!reverse)face.head();
+        // All exposed silhouettes share a thin black contour. White
+        // outlining is independent, just as on the other desktop pets.
+        float edge=2*pen()*b.scale;
+        b.finish(outline,1,edge,black);
     }
 };
 } // namespace ink

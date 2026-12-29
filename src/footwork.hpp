@@ -122,6 +122,10 @@ struct Footwork {
         // Release a planted toe by lifting it before the leg stretches.
         float swingTime=mix(mix(.245f,.18f,fast),.088f,pivot);
         float flight=std::min(swingFraction,speed*swingTime/length);
+        // During a short walk the other diagonal may still be finishing
+        // its last swing. Count real load-bearing pads, not gait phases.
+        int supports=0;
+        for(int i=0;i<4;i++)if(feet[i].progress>=1&&pins.toes[i].held)++supports;
         for(int i=0;i<4;i++){
             Foot& foot=feet[i];
             float start=.035f+(i<2?stagger:0.f)+(i%2?.5f:0.f);
@@ -136,7 +140,13 @@ struct Footwork {
             // travels. Lift at the reach limit before clamping the swing.
             V offset=(foot.point-home[i])/k;
             bool limit=offset.x*offset.x+1.68f*offset.y*offset.y>14.24f*14.24f;
-            if(foot.progress>=1&&(collect||limit||(moving&&(takeOff||stretched)))){
+            bool loaded=pins.toes[i].held;
+            // Reserve two supports at walking speed. One may need an
+            // independent corrective step as the grip or walk blends out.
+            bool transfer=loaded&&supports<=2&&p.run<.1f&&p.ground.flight<.01f;
+            // A real overextension or gallop still takes priority.
+            if(foot.progress>=1&&(limit||(!transfer&&(collect||(moving&&(takeOff||stretched)))))){
+                if(loaded)--supports;
                 foot.start=foot.point;foot.progress=0;foot.collecting=collect;
                 foot.reach=1+.052f*variation();
                 float height=collect?std::clamp(error*.47f,.32f,2.85f):mix(2.12f,5.31f,sm(.03f,1.19f,pace));

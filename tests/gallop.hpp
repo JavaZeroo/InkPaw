@@ -128,7 +128,7 @@ static int testRunTransitions(){
                 CHECK(!f.pursuit.behind&&p.step<.02f&&p.run<.01f);
                 float yaw=mode==1?angle*pi/180+pi:angle*pi/180;
                 CHECK(std::abs(angleDiff(yaw,p.yaw))<.05f);
-                to=at-restingTip(forward(p.yaw),size)*(px/56.f);
+                to=at-restingTip(forward(p.yaw))*(px/56.f);
                 CHECK((to-c).len()/dpi<.2f);
             }
             last=c;
@@ -202,7 +202,7 @@ static int testRunInterruptions(){
             }
             if(j==3*hz){
                 CHECK(!f.pursuit.behind&&p.step<.01f&&p.run<.01f);
-                CHECK((c-pt+restingTip(forward(p.yaw),size)*(px/56.f)).len()/dpi<.15f);
+                CHECK((c-pt+restingTip(forward(p.yaw))*(px/56.f)).len()/dpi<.15f);
             }
             last=c;
         }

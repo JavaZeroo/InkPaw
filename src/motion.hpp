@@ -28,15 +28,16 @@ struct V {
 inline V mix(V a,V b,float t){return a+(b-a)*t;}
 inline V rot(V p,float a){float c=std::cos(a),s=std::sin(a);return {p.x*c-p.y*s,p.x*s+p.y*c};}
 inline V forward(float yaw){return {std::sin(yaw),std::cos(yaw)};}
-// Keep a 24 DIP target clear, with a little room for the outline. The
-// projected depth of folded paws and a curled tail changes with heading.
-// Reserve the space before taking the final step, never move a seated pet
-// to compensate for a different animation frame.
-inline V wristTip(V facing){return {32.f*facing.x,26.7f+9.65f*facing.y};}
-inline V restingTip(V facing,float logical=84){
-    float depth=30.2f+4.7f*sm(.02f,.98f,facing.y)+5.9f*sm(.47f,.84f,-facing.y);
-    return {32.f*facing.x,std::min(58.f,depth+13.5f*56/std::max(logical,25.f))};
+// One projection for the stop, the actual wrist and the click feedback.
+// At a three-quarter angle the spine is foreshortened by the camera.
+// Viewed from behind, the target is inside the silhouette, ahead of the hips.
+inline float quarterView(float s,float c){return 4.f*s*s*c*c;}
+inline V restingTip(V facing){
+    float angle=quarterView(facing.x,facing.y);
+    return {32.f*facing.x*(1-.334f*angle),
+            24.1f+12.97f*facing.y-1.55f*angle*sm(0,.62f,-facing.y)};
 }
+inline float rearStrike(float cosine){return sm(.08f,.63f,-cosine);}
 
 // Ground travel (in multiples of the configured pet size) per pair of
 // hind steps. Both the contact solver and the distance clock use this value.
@@ -101,7 +102,7 @@ constexpr const wchar_t* petNames[PetCount]={L"黑猫",L"橘猫",L"小棕狗",L"
 // click or when a tap becomes a drag. No queue and no frame-zero reset.
 struct Tap {
     static constexpr float blendTime=.072f;
-    float left=0,right=0,lift=0,reach=0,hit=0,paw=0,rebound=0;
+    float left=0,right=0,lift=0,reach=0,hit=0,paw=0,rebound=0,wave=0,compression=0;
     static Tap sample(Clip clip,float u,float rear=0){
         Tap a;
         a.left=clip!=Right;a.right=clip!=Left;
@@ -109,21 +110,27 @@ struct Tap {
         // on a single path. Keep the impact accents behind the wrist.
         // Start with a small visible displacement even when the input
         // arrives in the very same tick as the render.
-        // The longer sweep around a rear flank needs more descent frames.
-        // Start it earlier without delaying the first movement or impact.
-        float start=mix(.267f,.186f,rear);
-        float rise=.025f+.975f*sat(u/mix(.232f,.158f,rear));
-        a.lift=rise*(1+rise*(1-rise))*(1-sm(start,.397f,u));
-        a.reach=gate(start,.397f,.551f,.811f,u);
-        a.hit=gate(.397f,.428f,.488f,.652f,u);
+        float start=mix(.267f,.272f,rear),land=mix(.397f,.375f,rear);
+        float rise=.025f+.975f*sat(u/.232f);
+        float sweep=mix(rise*(1+rise*(1-rise)),.025f+.975f*sm(0,.197f,u),rear);
+        a.lift=sweep*(1-sm(start,land,u));
+        a.reach=gate(start,land,.551f,mix(.811f,.746f,rear),u);
+        a.hit=gate(land,land+.031f,.488f,.652f,u);
+        if(rear>0&&u>=land){
+            a.wave=sat((u-land)/.54f);
+            a.compression=a.reach*sm(0,.14f,a.wave);
+        }
         a.paw=gate(0,.105f,.64f,.95f,u);
         a.rebound=gate(.525f,.68f,.726f,.96f,u);
         return a;
     }
     Tap toward(const Tap& b,float k)const{
+        // Carry the previous landing through a repeat or a drag. Let its
+        // ripple expand and fade; the neck follows its own blended pose.
+        float ring=wave>0?mix(wave,1.f,k):b.wave*sm(.975f,1.f,k);
         return {mix(left,b.left,k),mix(right,b.right,k),
                 mix(lift,b.lift,k),mix(reach,b.reach,k),mix(hit,b.hit,k),
-                mix(paw,b.paw,k),mix(rebound,b.rebound,k)};
+                mix(paw,b.paw,k),mix(rebound,b.rebound,k),ring,mix(compression,b.compression,k)};
     }
     float pair()const{return std::min(left,right);}
 };
@@ -195,6 +202,7 @@ struct Pose : Tap {
     // never supplies a ground direction to the steering controller.
     V aimOffset{},pressPoint{},gripOffset{};
     bool fixedPress=false,edgeTap=false;
+    V pawPoint(V facing)const{return restingTip(facing)+aimOffset;}
     float attention=0,scoop=0,ear=0;
     int reachSide=0;
     float spin=0,fall=0,stars=0,purr=0,hearts=0;
@@ -204,36 +212,25 @@ struct Pose : Tap {
         step*=1-paw;run*=1-paw;
         bank*=1-pair()*paw;
     }
-    void aim(V at,V center,float size,V low={-100,-100},V high={100,100},float dpi=1){
+    void aim(V at,V center,float size,V low={-100,-100},V high={100,100}){
         if(!left&&!right)return;
         if(fixedPress)at=pressPoint;
-        V normal=restingTip(forward(yaw),size/dpi);
+        V normal=restingTip(forward(yaw));
         V delta=(at-center)*(56.f/std::max(size,1.f))-normal;
-        // A monitor edge, a quick sweep or a return from a text field can
-        // put the cursor well beyond the shoulder's reach.
-        V point=normal+delta*(8.f/std::max(8.f,delta.len()));
-        if(edgeTap){
-            // A settled flank can be above or beside the wrist's usual
-            // landing zone. Reach along the actual ray, with a bounded
-            // arm. The marker, not the reach limit, identifies the click.
-            V target=normal+delta;
-            V shoulder{0,9.f};
-            V ray=target-shoulder;
-            point=shoulder+ray*(36.f/std::max(36.f,ray.len()));
-        }
-        // Reserve room for the impact lines in the same bounds as the
-        // resting animal. Neither the tail nor the torso needs to jump.
-        point.x=std::clamp(point.x,std::clamp(low.x+14.f,-36.f,0.f),
-                                  std::clamp(high.x-14.f,0.f,36.f));
-        point.y=std::clamp(point.y,edgeTap?std::clamp(low.y+14.f,-24.f,0.f):0.f,
-                                   std::clamp(high.y-14.f,0.f,58.5f));
-        aimOffset=point-wristTip(forward(yaw));
+        // The last pointer report can arrive with the press. Keep the
+        // full eight-unit reach around the projected stop in every view.
+        V point=normal;
+        if(!edgeTap)point=point+delta*(8.f/std::max(8.f,delta.len()));
+        // Only a constrained preview has edges inside that reach.
+        point.x=std::clamp(point.x,std::min(0.f,low.x+14.f),std::max(0.f,high.x-14.f));
+        point.y=std::clamp(point.y,0.f,std::max(0.f,high.y-14.f));
+        aimOffset=point-normal;
     }
 };
 inline void action(Pose& p,Clip clip,float u,float dir=1) {
     u=sat(u);
     switch(clip){
-    case Left:case Right:case Both:p.strike(Tap::sample(clip,u));break;
+    case Left:case Right:case Both:p.strike(Tap::sample(clip,u,rearStrike(std::cos(p.yaw))));break;
     case Dizzy:
         p.spin=dir*tau*2*sm(.015f,.515f,u);
         p.fall=gate(.48f,.59f,.821f,.963f,u);
@@ -538,7 +535,7 @@ struct Pursuit {
             cap=std::min(cap,mix(cruise,std::min(cruise,pivot),across));
             if(!grip&&d>.002f*scale)cap*=1-hold;
             // A released object is almost underneath the chest. Walk
-            // back to the resting gap without launching a short gallop.
+            // back to the resting position without launching a gallop.
             if(puttingDown)cap=std::min(cap,scale*mix(1.49f,pace,sm(.68f,1.45f,d/scale)));
         }
         float advance=d;
@@ -603,7 +600,7 @@ struct Motion {
     int response=1;
     int buttons=0;
     bool queued=false,rollingThrough=false,initialized=false,wantSound=false,isDrag=false,allowShake=true,wasDown=false;
-    Clip strike=Left,wrist=Left,shakeClip=Purr,forced=Idle,sound=Call;
+    Clip strike=Left,shakeClip=Purr,forced=Idle,sound=Call;
     Tap outgoing{};
     double cancelAt=-100;
     bool repeatTap=false;
@@ -657,24 +654,25 @@ struct Motion {
         float age=float(t-clicked);
         if(age>=lengths[strike])return {};
         float u=sat(age/lengths[strike]);
+        float rear=rearStrike(std::cos(angle));
         if(repeatTap){
             // A rapid sequence uses short rebounds from the last impact.
             // Replaying the full wind-up would leave the paw hanging in
             // mid-air for as long as clicks arrive faster than the clip.
             constexpr float top=.04f,land=.081f;
             if(age<land){
-                Tap raised=Tap::sample(wrist,.24f);
+                Tap raised=Tap::sample(strike,.24f,rear);
                 raised.lift=std::max(.385f,outgoing.lift);
                 raised.reach=1-raised.lift;
                 Tap next=age<top?outgoing.toward(raised,sm(0,top,age)):
-                        raised.toward(Tap::sample(wrist,.397f),sm(top,land,age));
+                        raised.toward(Tap::sample(strike,.397f,rear),sm(top,land,age));
                 next.hit*=sm(.86f,.995f,next.reach);
                 return next;
             }
             u=.397f+(age-land)/lengths[strike];
             if(u>=1)return {};
         }
-        Tap tap=Tap::sample(wrist,u,sm(.23f,.79f,-std::cos(angle)));
+        Tap tap=Tap::sample(strike,u,rear);
         if(age<blendTime&&outgoing.paw>.001f)
             tap=outgoing.toward(tap,sm(0,blendTime,age));
         tap.hit*=sm(.86f,.995f,tap.reach);
@@ -705,7 +703,7 @@ struct Motion {
                 outgoing=currentTap(t);cancelAt=-100;
                 Clip next=(buttons&4)||(buttons&3)==3?Both:((buttons&1)?Left:Right);
                 repeatTap=next==strike&&t-clicked<.27&&outgoing.paw>.02f;
-                strike=wrist=next;
+                strike=next;
                 clicked=t;clickedAt=at;newPress=true;
             }
             releaseRoll(t);quickWake(t);
@@ -795,12 +793,6 @@ struct Motion {
                     edgeTap=chase.edgeDock&&(clickedAt-priorPoint).len()<=nearRange*scale;
                     if(!edgeTap)clickResponse=gap<unit*.49f+.112f*moving?InStride:Distant;
                 }
-                // Select the visible shoulder once, without changing the
-                // logical button, the repeat timing or the body's heading.
-                float across=(clickedAt.x-chase.center.x)/scale;
-                if(clickResponse==Strike&&strike!=Both&&std::cos(angle)<-.34f&&
-                   std::abs(across)>.148f*unit)
-                    wrist=across>0?Right:Left;
             }
             if(clickResponse==Strike){holdHeading();steer.restartCourse(clickedAt);}
         }

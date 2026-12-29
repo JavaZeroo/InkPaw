@@ -235,7 +235,7 @@ static int testScreenEdges(){
         auto p=sample(action,lengths[action]*u,dir*tau/8);
         if(clip>=ClipCount)p.keys.current=ShortcutPlayer::sample(shortcuts[clip-ClipCount].action,
             u*ShortcutPlayer::duration,std::sin(p.yaw)<-.16f?-1.f:1.f);
-        Follow follow;
+        Follow follow{Follow::Enclosed};
         for(V at:{V{-1600,-450},V{319,629},V{319,-450},V{-1600,629}}){
             V c=follow.next(1.+checks/120.,at,p,mon,56,Pet(pet));
             // A wrist is aimed after the torso has been constrained to
@@ -259,7 +259,7 @@ static int testScreenEdges(){
             ++checks;
         }
     }
-    printf("PASS: %d screen-corner placements including tails, impact marks, gestures and shortcut props.\n",checks);
+    printf("PASS: %d enclosed preview corner placements including tails, impact marks, gestures and shortcut props.\n",checks);
     return 0;
 }
 static int testReversal(){
@@ -415,6 +415,7 @@ static int systemtest(bool testPointer){
     CHECK(testWheelInterrupts()==0);
     CHECK(testClickRange()==0);
     CHECK(testRearTaps()==0);
+    CHECK(testTapLastReport()==0);
     CHECK(testEditingFlow()==0);
     CHECK(testEditorTurns()==0);
     CHECK(testSafeDock()==0);
@@ -619,8 +620,6 @@ static int systemtest(bool testPointer){
                     V pos=game.position*dpi;
                     POINT corner=point(pos-V{d*.5f,d*.514f});
                     Artist{}.paint(exact.data(),d,d,game.size*dpi,pos-vec(corner),game.pose,app.config.style());
-                    PointerCue cue=game.cue;cue.hot=cue.hot*dpi;
-                    cue.clearTarget(exact.data(),d,d,corner,dpi);
                     for(int y=0;y<d;y++)
                         CHECK(!std::memcmp(exact.data()+y*d,panel.preview.pixels+y*panel.preview.width,d*sizeof(Color)));
                 }

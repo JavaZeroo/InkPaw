@@ -62,16 +62,8 @@ struct Animal {
         if(r.rab&&!l.front)thickness*=1.12f;
         float foot=thickness*(l.swat?1+.1f*p.hit:1);
         float mid=thickness*(r.cat?1.135f:1.f);
-        float upper=thickness*(r.cat?1.505f-.103f*std::max(0.f,r.c):1.35f);
-        float curve=l.swat?.46f*sm(.23f,.79f,-r.c)*p.paw:0;
-        V start=mix(m,a,curve),end=mix(m,f,curve);
-        b.bone(a,start,upper,mid,r.cat?1.36f:.82f);
-        if(curve>.001f){
-            V bend=mix(m,mix(start,end,.5f),.5f);
-            b.bone(start,bend,mid,mid,.72f);
-            b.bone(bend,end,mid,mid,.72f);
-        }
-        b.bone(end,f,mid,foot*(r.cat?1.f:.95f),r.cat?1.44f:.8f);
+        b.bone(a,m,thickness*(r.cat?1.505f-.103f*std::max(0.f,r.c):1.35f),mid,r.cat?1.36f:.82f);
+        b.bone(m,f,mid,foot*(r.cat?1.f:.95f),r.cat?1.44f:.8f);
         float toe=(l.front?1.f:-1.f)*r.s*(1-r.tuck)*(1-r.kneel);
         float stretch=r.cat?std::abs(toe)*(.10f+.14f*r.walk+.13f*r.stretch):0;
         // Merge the toe into the ankle so the weight-bearing leg reads
@@ -323,48 +315,9 @@ struct Animal {
             }
         }
     }
-    // A three-toed silhouette separates the swatting paw from the narrow
-    // tail. The pads face the viewer only while the wrist is turned up.
-    void finishCoat(float contour=0){
-        float rear=r.cat?p.paw*sm(.23f,.79f,-r.c)*sm(.05f,.57f,p.lift+p.reach):0;
-        if(rear>.01f){
-            for(const Leg& l:r.feet)if(l.swat){
-                float k=rear*(l.side>0?p.left:p.right);
-                if(k<.44f)continue;
-                V tip=r.screen(l.pad);
-                float angle=l.side*(.16f+2.23f*p.lift);
-                b.egg(tip,5.05f*k,4.64f*k,angle,.55f);
-                for(int i=-1;i<=1;++i){
-                    V toe=rot({2.77f*i,3.04f-.84f*std::abs(i)},angle);
-                    b.bead(tip+toe*k,2.11f*k,.36f);
-                }
-                b.flush(type==Tabby?coat.muzzle:coat.head,type==Tabby?-.09f:.1f,.38f);
-            }
-        }
-        b.finish(style.outline,1,contour,XiaoFace::black);
-        if(rear>.01f&&p.lift>.22f){
-            for(const Leg& l:r.feet)if(l.swat){
-                float k=rear*(l.side>0?p.left:p.right);
-                float opacity=sm(.4f,.92f,k)*sm(.22f,.78f,p.lift);
-                V tip=r.screen(l.pad);
-                float angle=l.side*(.16f+2.23f*p.lift);
-                Color pad=type==Tabby?0xcf6950:0xf4ad9f;
-                b.ellipse(tip+rot({0,-1.13f*k},angle),2.32f*k,1.78f*k,angle,pad,opacity,true);
-                for(int i=-1;i<=1;++i){
-                    V toe=rot({2.63f*i,2.75f-.82f*std::abs(i)},angle);
-                    b.ellipse(tip+toe*k,.92f*k,1.09f*k,angle,pad,opacity,true);
-                }
-            }
-        }
-    }
     void paint(){
         drawShadow();
-        if(type==XiaoHei){
-            XiaoArt art{b,r,p};
-            art.paint();
-            finishCoat(2*art.pen()*b.scale);
-            return;
-        }
+        if(type==XiaoHei){XiaoArt{b,r,p}.paint(style.outline);return;}
         bool tailFront=(r.c<-.38f&&r.tuck<.3f)||(r.cat&&r.kneel>.43f);
         bool back=r.fc<-.37f&&r.kneel<.12f&&r.fall<.22f&&r.tuck<.23f;
         if(!tailFront)drawTail(false);
@@ -375,7 +328,7 @@ struct Animal {
         if(tailFront&&r.kneel>.43f)drawTail(true);
         if(!back)drawHead();
         if(tailFront&&r.kneel<=.43f)drawTail(true);
-        finishCoat();
+        b.finish(style.outline);
         // A short tapered line helps separate the jaw and foreleg on dark coats.
         if(type==Ink&&!back&&p.ball<.68f){
             float e=r.fs<0?1.f:-1.f;
