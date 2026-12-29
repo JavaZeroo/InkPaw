@@ -148,8 +148,12 @@ struct PointerCue {
         if(trailing&&distance<size*.42f){trailing=false;settled=t;}
         float age=float(t-m.clicked);
         down=held||m.buttons||(style==3&&age<.10f);
-        bool signal=(m.clickResponse!=Motion::Strike||m.edgeTap)&&age>=0&&age<.238f;
+        bool signal=(m.clickResponse!=Motion::Strike||m.edgeTap||m.joined>=0)&&age>=0&&age<.238f;
         pulse=signal?sm(0,.238f,age):0;
+        if(signal&&m.joined>=0){
+            float finish=sm(0,.058f,float(t-m.joined));
+            pulse=finish<1?mix(pulse,1.f,finish):0;
+        }
         float linger=1-sm(0,.132f,float(t-settled));
         alpha=(style!=3||down||trailing)?1.f:std::max(linger,signal?1-sm(.134f,.238f,age):0.f);
         mode=markerFor(style,down||(style==3&&alpha>.005f));
@@ -286,6 +290,11 @@ struct Follow {
         pursuit.validTip=true;
         pursuit.edgeDock=pursuit.edgeDock&&following&&!between&&!pursuit.behind;
         steps.place(t,center,size,p,kind);
+        pursuit.tipTime=t;
+        pursuit.support=0;
+        if(following)for(int i=0;i<4;i++)
+            if(p.ground.contact[i].support)pursuit.support|=1u<<i;
+        pursuit.scoopTravel=steps.pins.scoopTravel;
         return center;
     }
     Pose sample(Motion& m,double t,V at,float dpi,bool busy,float size,int preference){

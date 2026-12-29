@@ -152,7 +152,7 @@ struct FootPlan {
     std::array<Sole,2> rear{};
     bool hauling=false;
     float pounce=0;
-    float weight=0,bounce=1,lean=0,tail=0,flight=0,suspension=0;
+    float weight=0,bounce=1,lean=0,tail=0,flight=0,suspension=0,airWeight=1;
 };
 
 // Independent of the steering spring. The neck remembers the shoulder
@@ -433,7 +433,7 @@ struct Steering {
     // Spatial hysteresis rejects hand tremor without discarding a sequence of
     // one-pixel movements. A trailing guide gives direction over a real
     // baseline instead of the angle of the most recent mouse report.
-    V observe(V at,float scale,float dt,float unit,bool held,bool drag,bool precise){
+    V observe(V at,float scale,float dt,float unit,bool held,bool drag,bool precise,bool moved){
         V diff=(at-anchor)/scale;
         float dist=diff.len();
         // A fast response must not turn three pixels of hand tremor into a step.
@@ -446,7 +446,10 @@ struct Steering {
             anchor=at-(diff-delta)*scale;
         }
         if(held&&!drag)restartCourse(at);
-        else followCourse(at,delta,scale,dt,unit,drag);
+        // Reconstructing a fractional deadband at a large desktop coordinate
+        // can leave a tiny positive residual. Let the filters coast, but only
+        // a new pointer position can confirm a change of course.
+        else followCourse(at,moved?delta:V{},scale,dt,unit,drag);
         // Speed-controlled low-pass, following the 1 Euro filter principle.
         // A shared cutoff for x and y preserves diagonal trajectories.
         velocity=mix(velocity,delta/dt,ease(dt,.041f));
@@ -494,6 +497,10 @@ struct Pursuit {
     // Last presented landing area, in physical desktop coordinates.
     V tip{};
     bool validTip=false,edgeDock=false;
+    // Last visible frame, after final projection and contact correction.
+    double tipTime=-100;
+    unsigned support=0;
+    float scoopTravel=0;
     float rise=0,bodySize=0,pace=RunningGait::normalPace;
     bool ready=false,behind=false;
     V center{},target{},velocity{},targetVelocity{};
@@ -519,6 +526,13 @@ struct Pursuit {
         float scale=bodySize*dpi;
         float cruise=scale*RunningGait::travelBudget(pace,dt,shoulders,dir)/dt;
         float cap=cruise;
+        // If every available paw is still loaded, there is no free foot
+        // to land ahead of a long frame. Budget a quarter stride for this
+        // push-off in the ground plane, including camera foreshortening.
+        if(support==15u||(pose.drag>.01f&&(support&12u)==12u)){
+            float ground=std::sqrt(dir.x*dir.x+dir.y*dir.y/(.337f*.337f));
+            cap=std::min(cap,.25f*scale/(ground*dt));
+        }
         if(!grip||pose.chasingGrip){
             float facing=shoulders.dot(dir);
             float turning=sm(.26f,.90f,d/scale)*(1-sm(.18f,.955f,facing));
@@ -590,6 +604,8 @@ struct Motion {
     enum Response { Strike, InStride, Distant };
     Response clickResponse=Strike;
     bool newPress=false,edgeTap=false;
+    bool finishingStep=false,withinReach=false;
+    double joined=-100;
     V clickedAt{};
     float wheelTravel=0,earStrength=0;
     double earAt=-100,scrollInput=-100;
@@ -651,7 +667,7 @@ struct Motion {
             releasing.hit*=sm(.86f,.995f,releasing.reach);
             return releasing;
         }
-        float age=float(t-clicked);
+        float age=joined>=0?float(t-joined)*1.49f:float(t-clicked);
         if(age>=lengths[strike])return {};
         float u=sat(age/lengths[strike]);
         float rear=rearStrike(std::cos(angle));
@@ -678,6 +694,14 @@ struct Motion {
         tap.hit*=sm(.86f,.995f,tap.reach);
         return tap;
     }
+    void releaseTap(double t,double lastFrame){
+        // A slow frame can span the entire downswing. Blend from the
+        // strike that was actually visible, never a future impact at the
+        // new drag location. A cancelled arrival can be released only once.
+        if(clicked<0)return;
+        outgoing=lastFrame>=clicked?currentTap(lastFrame):Tap{};
+        cancelAt=t;clicked=joined=-100;finishingStep=false;
+    }
     void releaseRoll(double t){
         // Preserve the last displayed pose, including when a raw event
         // lands between two frames. Return by the shorter arc. The paw
@@ -701,6 +725,7 @@ struct Motion {
             active(t);
             if(!isDrag){
                 outgoing=currentTap(t);cancelAt=-100;
+                finishingStep=withinReach=false;joined=-100;
                 Clip next=(buttons&4)||(buttons&3)==3?Both:((buttons&1)?Left:Right);
                 repeatTap=next==strike&&t-clicked<.27&&outgoing.paw>.02f;
                 strike=next;
@@ -711,7 +736,7 @@ struct Motion {
         }else{
             buttons&=~bit;
             if(!buttons){
-                if(isDrag){clicked=-100;holdHeading();}
+                if(isDrag){clicked=joined=-100;finishingStep=false;holdHeading();}
                 isDrag=false;lastInput=t;
             }
         }
@@ -720,6 +745,7 @@ struct Motion {
     // small impulses. A burst owns one roll, even while inertia continues.
     void scroll(double t,float delta,bool quiet=false){
         if(!delta||isDrag||buttons)return;
+        finishingStep=false;
         bool fresh=t-scrollInput>.24;
         if(fresh){wheelTravel=0;wheelPlayed=false;}
         if(delta*wheelTravel<0)wheelTravel=0;
@@ -744,14 +770,17 @@ struct Motion {
         lastScroll=t;quickWake(t);
     }
     void voice(double t){
+        finishingStep=false;
         if(t-called>.6){holdHeading();called=t;wantSound=true;sound=Call;active(t);}
     }
     void trigger(double t,Clip c){
+        finishingStep=false;
         interruptSpin();
         forced=c;forcedAt=t;active(t);woken=-100;
         if(c==Call||c==Purr){sound=c;wantSound=true;}
     }
     void shake(double t,Clip c){
+        finishingStep=false;
         interruptSpin();
         shakeClip=c;shaken=t;cool=t+lengths[c]+.43;
         // Do not interpret the remaining oscillations of this gesture as
@@ -776,13 +805,14 @@ struct Motion {
         if(!initialized)start(t,at);
         if(busy&&!wasBusy)holdHeading();
         wasBusy=busy;
+        double lastFrame=t0;
         float dt=std::clamp(float(t-t0),.00001f,.08f);t0=t;
         V priorPoint=prev,delta=(at-priorPoint)/scale;prev=at;
         float d=delta.len();
         const float unit=std::max(30.f,petSize);
         if(newPress){
-            // Make the decision once, from the last visible pose. A click
-            // arriving entirely between frames must have the same effect.
+            // Immediate feedback comes from the last visible pose, even
+            // when press and release both arrive between display frames.
             newPress=false;clickResponse=Strike;edgeTap=false;
             if(chase.validTip){
                 float gap=(clickedAt-chase.tip).len()/scale;
@@ -792,9 +822,35 @@ struct Motion {
                 if(gap>nearRange){
                     edgeTap=chase.edgeDock&&(clickedAt-priorPoint).len()<=nearRange*scale;
                     if(!edgeTap)clickResponse=gap<unit*.49f+.112f*moving?InStride:Distant;
+                    // Only a real approach already in progress may finish
+                    // a short strike. A pointer warp is never a queued tap.
+                    finishingStep=clickResponse==InStride&&strike!=Both&&gap<unit*.74f&&
+                                  moving>unit*.12f&&t-lastSample<.13&&drag<.01f&&!busy;
                 }
             }
             if(clickResponse==Strike){holdHeading();steer.restartCourse(clickedAt);}
+        }else if(finishingStep){
+            double age=t-clicked;
+            float miss=(chase.tip-clickedAt).len()/scale;
+            float radius=std::min(unit*.115f+1.f,unit*.137f);
+            // Briefly retain an arrival while a hind paw is touching
+            // down. A completed scoop must never turn into a second hit.
+            if(chase.tipTime>=clicked&&chase.tipTime-clicked<=.0901&&miss<=radius)
+                withinReach=true;
+            if(age>.142||isDrag||busy||!chase.validTip||chase.scoopTravel>1.10f||
+               (at-clickedAt).len()>2.25f*scale||(!withinReach&&chase.tipTime-clicked>.0901)){
+                finishingStep=false;
+            }else if(withinReach&&age>=.018&&miss<=radius&&
+                     (chase.support&~(strike==Left?1u:2u))&&
+                     chase.velocity.len()<1.25f*unit*scale&&
+                     std::abs(steer.angularSpeed)<.84f&&std::abs(angleDiff(angle,steer.desired))<.055f){
+                // Start from the last visible shoulder position. Leave the
+                // OS event time, its target and the existing foot anchors alone.
+                joined=t;clickResponse=Strike;finishingStep=repeatTap=false;
+                outgoing={};holdHeading();
+            }
+        }else if(joined>=0&&t-joined<.115&&(at-clickedAt).len()>3.f*scale){
+            releaseTap(t,lastFrame);
         }
         bool warp=d>std::max(800.f,unit*10);
         if(warp){
@@ -805,10 +861,7 @@ struct Motion {
             lastSample=t;
             if(buttons){
                 distance=std::max(distance,(at-pressAt).len()/scale);
-                if(!isDrag&&distance>=5){
-                    outgoing=currentTap(t);
-                    cancelAt=t;clicked=-100;
-                }
+                if(!isDrag&&distance>=5)releaseTap(t,lastFrame);
                 isDrag=distance>=5;
             }else if(allowShake&&t>cool&&!performing(t)){
                 if(d>700)gesture.reset();
@@ -825,7 +878,7 @@ struct Motion {
             shakeRadius=0;
         V before=steer.anchor;
         bool holding=buttons&&(isDrag||clickResponse==Strike);
-        V travel=steer.observe(at,scale,dt,unit,holding,isDrag,precise);
+        V travel=steer.observe(at,scale,dt,unit,holding,isDrag,precise,d>.0001f);
         V accepted=(steer.anchor-before)/scale;
         if(t-rolled<lengths[Roll]&&accepted.len()>.02f&&t>rolled)releaseRoll(t);
         if(d>.0001f&&(accepted.len()>.002f||buttons)){
@@ -997,7 +1050,9 @@ struct Motion {
         if(t-clicked<lengths[strike]||t-cancelAt<Tap::blendTime){
             if(clickResponse==Strike){
                 p.strike(currentTap(t));
-                p.fixedPress=!isDrag;p.pressPoint=clickedAt;p.edgeTap=edgeTap;
+                p.fixedPress=true;p.pressPoint=clickedAt;p.edgeTap=edgeTap;
+                if(joined>=0)p.attention=gate(0,.063f,.092f,.269f,float(t-clicked))*
+                                           (1-sm(0,.066f,float(t-joined)));
             }else{
                 float age=float(t-clicked);
                 p.attention=gate(0,.063f,.092f,.269f,age);

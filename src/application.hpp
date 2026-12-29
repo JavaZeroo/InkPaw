@@ -23,6 +23,7 @@ struct App {
     PointerCue cue;
     PointerGuard guard;
     CursorTrack cursor;
+    BodyScale bodyScale;
     MenuZoom menuZoom;
     Writing writing;
     TextSpace space;
@@ -463,10 +464,10 @@ struct App {
         // Keep a fixed buffer even during a run. The extended cat tail
         // can reach just beyond 56 units when it swings through a turn.
         int half=int(std::ceil((isCat(config.pet)?57.f:56.f)*unit))+5;
-        int up=int(std::ceil(70*unit))+4,below=int(std::ceil(58*unit+15*monitor.dpi))+4;
+        int up=int(std::ceil(70*unit))+4,below=int(std::ceil(58*unit+15*bodyScale.dpi.reserve))+4;
         if(!pet.frame.resize(2*half,up+below))return false;
         POINT xy=point(center);xy.x-=half;xy.y-=up;
-        artist.paint(pet.frame.pixels,pet.frame.width,pet.frame.height,size*renderScale,center-vec(xy),pose,config.style());
+        artist.paint(pet.frame.pixels,pet.frame.width,pet.frame.height,size*renderScale,center-vec(xy),pose,config.style(),true,true);
         return pet.present(xy);
     }
     void react(Shortcut action,double t,bool preview){
@@ -527,6 +528,13 @@ struct App {
     // Live input, the offscreen renderer and regression tests use the same
     // final path. Nothing may move the rendered body after foot placement.
     V advancePet(double t,V at,float size,float& zoom,bool loading,RECT zone,Pose& pose){
+        const float requested=size;
+        Monitor body=monitor;
+        float logical=size/monitor.dpi;
+        if(size>=432.f)logical=std::max(logical,float(config.size));
+        bodyScale.sample(t,monitor,at,follow.steps.previous,follow.steps.last>=0,logical);
+        body.dpi=bodyScale.dpi.value;
+        size=bodyScale.pixels.value;
         motion.allowShake=config.shake;
         motion.rest=float(config.rest);motion.response=config.response;
         motion.precise=config.mode==3||menuZoom.inside;
@@ -535,30 +543,31 @@ struct App {
         staying=staying&&!forceRecall;
         if(staying)zoom=1;
         V path=staying?space.anchor:at;
-        pose=follow.sample(motion,t,path,monitor.dpi,loading&&!staying,size*zoom/monitor.dpi,config.maxSpeed);
+        pose=follow.sample(motion,t,path,body.dpi,loading&&!staying,size*zoom/body.dpi,config.maxSpeed);
         if(motion.wantSound){play(motion.sound);motion.wantSound=false;}
         int limit=monitor.target(config.rate);
         activeHz=motion.lively(t)?limit:std::min(limit,pose.sleep>.96f?18:32);
         if(!staying)space.prepareAction(t,pose,motion);
-        V center=follow.next(t,path,pose,monitor,size*zoom,Pet(config.pet),false);
+        V center=follow.next(t,path,pose,body,size*zoom,Pet(config.pet),false);
         bool resume=motion.buttons||t-motion.clicked<.095||t-motion.lastScroll<.12;
         if(space.stage==TextSpace::Following&&!forceRecall&&!resume&&usableField(zone)&&
            PtInRect(&zone,point(at))&&!TextSpace::overlaps(center,size,zone))
             space.keepClear(at,center,zone,pose);
         bool wasAway=space.away();
-        center=space.place(t,at,center,size,monitor.dpi,monitor.work,zone,resume,pose,motion,forceRecall,editingButtons!=0);
+        center=space.place(t,at,center,size,body.dpi,monitor.work,zone,resume,pose,motion,forceRecall,editingButtons!=0);
         if(wasAway&&space.stage==TextSpace::Returning&&follow.steps.last>=0)
             resumeFromEditor(t,at,center,pose);
         // Keep reactions at the actual pet position, including during text
         // avoidance. They must never initiate a recall or change the grip.
         if(config.keyFx&&keys.active(t)){
             pose.keys=keys.frame(t);
-            activeHz=limit;
+            if(keys.animating(t))activeHz=limit;
         }
-        center=follow.finish(t,center,at,pose,monitor,size*space.renderScale*zoom,Pet(config.pet),!space.away());
+        center=follow.finish(t,center,at,pose,body,size*space.renderScale*zoom,Pet(config.pet),!space.away());
         if(follow.between&&space.away())motion.lastInput=t;
-        if(space.moving()||menuZoom.moving()||follow.pursuit.behind||follow.between)activeHz=limit;
+        if(space.moving()||menuZoom.moving()||bodyScale.moving()||follow.pursuit.behind||follow.between)activeHz=limit;
         cue.update(t,config.mode,motion,at,follow.pursuit.tip,size,editingButtons!=0);
+        zoom*=size/requested;
         return center;
     }
     void renderFrame(double t,const CursorSample& sample,bool exclusive){
@@ -571,9 +580,10 @@ struct App {
         float oldScale=monitor.dpi;
         if(monitor.update(point,redisplay)){
             if(oldScreen!=monitor.which||oldScale!=monitor.dpi){
-                // Keep the last visible body and paw coordinates in virtual
-                // desktop pixels as the pointer crosses a monitor boundary.
-                follow.changeScreen();menuZoom={};space.reset();writing.reset();
+                // The virtual desktop is continuous. Crossing the seam must
+                // not reset pursuit velocity, the stride, or a planted foot.
+                menuZoom.pollAt=0;writing.reset();
+                if(space.away())writing.departed=true;
             }
             panel.refresh=monitor.hz;
             if(panel.isOpen())panel.redraw();
@@ -600,7 +610,9 @@ struct App {
             zone=writing.check(t,point,cursor.shape,sample.shown(),(motion.buttons|editingButtons)!=0,monitor,size,panel.window,editingButtons!=0);
         Pose pose;
         V center=advancePet(t,at,size,zoom,loading,zone,pose);
-        if(!paintPet(center,size,pose,space.renderScale*zoom)){hideLayers();return;}
+        // Reserve the larger surface once, not a new DIB on every spring tick.
+        float buffer=bodyScale.pixels.reserve;
+        if(!paintPet(center,buffer,pose,space.renderScale*zoom*(size/buffer))){hideLayers();return;}
         bool ordinary=cursor.shape==arrow||cursor.shape==hand||loading;
         bool custom=!isolated&&config.mode&&!guard.failed&&ordinary;
         if(config.mode==3&&space.away())custom=false;

@@ -587,7 +587,38 @@ int testArt(){
     REQUIRE(changed==PetCount*ClipCount);
     return 0;
 }
+static int testReusedCanvas(){
+    // Compare to an independent blank surface. Exercise shrinking, clipping,
+    // disappearing props, species changes and both transparent margin sizes.
+    int frames=0;
+    Artist live;
+    std::vector<Color> retained;
+    for(int w:{240,284,240}){
+        int h=w+26;
+        retained.assign(w*h,0xdeadbeef);
+        std::vector<Color> fresh(w*h);
+        ShortcutPlayer keys;
+        keys.play(Shortcut::Copy,0,1);
+        for(int i=0;i<168;++i){
+            double t=i/60.;
+            if(i==59||i==82)keys.play(Shortcut::Paste,t,-1);
+            if(i==113)keys.play(Shortcut::SelectAll,t,-1);
+            Style style{Pet(i%PetCount),i%5!=1,i%3!=2};
+            Pose p=sample(Clip(i%ClipCount),lengths[i%ClipCount]*fract(i*.179f),i*.37f);
+            if(i%4)p.keys=keys.frame(t);
+            float px=i%7==1?208.f:i%3==1?42.f:93.f;
+            V center{w*.5f+54.f*std::sin(i*.67f),h*.5f+44.f*std::cos(i*.76f)};
+            live.paint(retained.data(),w,h,px,center,p,style,i%6!=0,true);
+            Artist{}.paint(fresh.data(),w,h,px,center,p,style,i%6!=0);
+            REQUIRE(retained==fresh);
+            ++frames;
+        }
+    }
+    std::printf("PASS: %d reused frames exactly match full clears.\n",frames);
+    return 0;
+}
 int main(){
+    if(testReusedCanvas())return 1;
     if(testMotion()||testStability()||testSmallTurns()||testGait()||testChase()||testPull()||testCatShapes()||testActionHeading()||testRestGaze()||testShortcuts()||testArt())return 1;
     std::puts("PASS: all motion and renderer checks.");return 0;
 }

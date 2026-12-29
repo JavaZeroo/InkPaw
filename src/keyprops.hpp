@@ -85,8 +85,18 @@ struct KeyProps {
         }
         b.dot(c,1.44f,ink,a);b.dot(c,.69f,gold,a);
     }
+    struct Page {V center;float angle,size;};
+    Page copied(V at,float s,float u)const{
+        V mouth=r.facePoint(r.fs*r.headRad*.68f,9.61f+r.dip);
+        mouth.x=std::clamp(mouth.x,-27.f,27.f);
+        float fan=sm(.24f,.54f,u),keep=sm(.64f,1.f,u);
+        V pos=mix(mouth,at,sm(0,.39f,u));
+        pos.y-=.96f*std::sin(u*pi);
+        pos=pos+V{2.16f*s,1.5f}*fan+V{1.35f*s,-3.3f}*keep;
+        return {pos,s*(.18f+.13f*(1-fan)-.28f*keep),.98f-.20f*keep};
+    }
     void draw(const KeyCue& cue,bool behind){
-        if(cue.weight<.002f)return;
+        if(cue.weight<.002f&&cue.paper.opacity<.002f)return;
         auto what=cue.action;
         if(behind&&what!=Shortcut::Paste)return;
         float u=cue.u,a=cue.weight,s=cue.side;
@@ -96,23 +106,29 @@ struct KeyProps {
         switch(what){
         case Shortcut::Copy:{
             // Lift the first slip from the mouth, then fan out the copy.
-            V mouth=r.facePoint(r.fs*r.headRad*.68f,9.61f+r.dip);
-            mouth.x=std::clamp(mouth.x,-27.f,27.f);
-            V pos=mix(mouth,at,sm(0,.39f,u));
+            Page white=copied(at,s,u);
             float fan=sm(.24f,.54f,u);
-            pos.y-=.96f*std::sin(u*pi);
+            V pos=white.center-V{2.16f*s,1.5f}*fan;
             sheet(pos+V{-2.74f*s,-2.65f}*fan,-s*.19f*fan,.94f,a*fan,gold);
-            sheet(pos+V{2.16f*s,1.5f}*fan,s*(.18f+.13f*(1-fan)),.98f,a);
             gleam(pos+V{6.1f*s,-7.66f},2.68f,a*gate(.34f,.52f,.59f,.82f,u));
+            // Keep the same stacking order when paste takes the front page.
+            float opacity=cue.paper.origin<0?a:cue.paper.opacity;
+            if(opacity>0)sheet(white.center,white.angle,white.size,opacity);
             break;
         }
         case Shortcut::Paste:{
             float land=sm(.045f,.46f,u),pop=gate(.395f,.49f,.52f,.70f,u);
-            V page=mix(V{29.5f*s,at.y-4.33f},V{28.47f*s,19.4f},land);
+            bool linked=cue.paper.origin>=0;
+            Page from=linked?copied(at,s,cue.paper.origin):
+                Page{{29.5f*s,cue.quick?9.f:at.y-4.33f},s*(cue.quick?.10f:.29f),.98f};
+            V page=mix(from.center,V{28.47f*s,19.4f},land);
             page.x+=s*3.38f*std::sin(pi*land);
             page.y+=1.83f*pop;
-            if(behind)sheet(page,s*(1-land)*.29f,.98f,a);
-            else if(pop>0)for(float angle:{-.79f,-.16f,.46f}){
+            // Keep the sheet above the face at pickup and underneath
+            // the approaching wrist at contact, without a second copy.
+            if(behind==(!linked||land>=.64f))
+                sheet(page,from.angle*(1-land),mix(from.size,.98f,land),linked?cue.paper.opacity:a);
+            if(!behind&&pop>0)for(float angle:{-.79f,-.16f,.46f}){
                 V v{std::cos(angle)*s,std::sin(angle)};
                 V begin=page+v*7.23f,end=begin+v*2.73f;
                 b.stroke(begin,end,1.43f,cream,a*pop);

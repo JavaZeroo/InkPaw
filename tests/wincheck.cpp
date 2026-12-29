@@ -12,6 +12,7 @@ using namespace ink;
 #include "held-route.hpp"
 #include "slow-pull.hpp"
 #include "transfer.hpp"
+#include "continuity.hpp"
 static void pump(double seconds){
     double end=now()+seconds;
     while(now()<end){
@@ -411,6 +412,11 @@ static int testStationaryActions(){
     return 0;
 }
 static int systemtest(bool testPointer){
+    CHECK(testTranslatedCourse()==0);
+    CHECK(testArrivalTap()==0);
+    CHECK(testInterruptedStroke()==0);
+    CHECK(testMonitorSeams()==0);
+    CHECK(testLiveResize()==0);
     CHECK(testXiaoHei()==0);
     CHECK(testWheelInterrupts()==0);
     CHECK(testClickRange()==0);

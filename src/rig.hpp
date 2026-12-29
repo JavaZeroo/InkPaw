@@ -31,6 +31,15 @@ inline V projectJoint(Joint j,float s,float c){
     return {j.f*s+j.s*c,.337f*(j.f*c-j.s*s)-.948f*j.z+24.f};
 }
 struct Leg {
+    // Soft limit on free leg extension, in the ground plane. The
+    // transition is tangent at 21 units and approaches 30 asymptotically.
+    static float flexion(float forward,float side,float originalSquared=0){
+        float r2=forward*forward+side*side;
+        if(r2<=21.f*21.f||r2<=originalSquared)return 0;
+        float base=originalSquared>21.f*21.f?std::sqrt(originalSquared):21.f;
+        float length=std::sqrt(r2),extra=length-base;
+        return extra*extra/((std::max(1.f,30.f-base)+extra)*length);
+    }
     Joint root,knee,pad;
     float depth=0,side=1;
     bool front=false,swat=false;
@@ -43,6 +52,7 @@ struct Rig {
     float t,s,c,yaw,face,fc,fs,tilt,dip;
     float glance=0,eyeLead=0,rearTap=0,counterLean=0;
     float bob,breathe,dash,idle,stretch,up,smack,walk,kneel,tuck,fold,fall,air,pull;
+    float scoopTravel=0;
     float headRad,headTall,earFlex,torsoWidth,bodyLong,legTall;
     V head,body,centre,hip,breast;
     Joint pelvis,chest,skull;
@@ -86,7 +96,10 @@ struct Rig {
         float extend=-std::cos(cycle+.18f);
         bob=walk*mix(-1.13f*std::cos(2*cycle),1.66f*std::sin(cycle+.13f),dash);
         float suspension=mix(2.26f*floatOut+1.73f*gather,p.ground.suspension,p.ground.flight);
-        air=(dash*suspension+2.4f*p.pair()*up+
+        // A hint of the incoming gallop must not release all four feet
+        // while the body is still in the walking part of the transition.
+        float bound=dash*suspension*p.ground.airWeight*sm(.15f,.35f,dash);
+        air=(bound+2.4f*p.pair()*up+
              1.02f*std::abs(std::sin(p.roll))*tuck)*(1-fall);
         // The outgoing run cannot keep the first planted heel airborne.
         if(p.ground.hauling)air*=1-sm(.70f,.94f,p.drag);
@@ -354,6 +367,14 @@ struct Rig {
             }
         }
         l.pad=mix(l.pad,{front?16.2f:-3.5f,side*5.1f,3.46f},kneel);
+        // Compress the *planned* reach before solving ground contacts.
+        // A step deep into the screen, especially where run and drag
+        // overlap, can otherwise put the next landing beyond the hip.
+        if((p.ground.weight>0||p.ground.hauling)&&!(front&&p.gripping&&p.drag>.94f)){
+            float f=l.pad.f-l.root.f,d=l.pad.s-l.root.s;
+            float fold=Leg::flexion(f,d);
+            l.pad.f-=f*fold;l.pad.s-=d*fold;
+        }
         l.knee=mix(l.root,l.pad,.54f)+Joint{(front?-1.f:2.5f)*(1-stretch),.35f*side,.23f};
         l.knee=l.knee+Joint{(front?-1.45f:1.61f)*lift,.17f*side*lift,.53f*lift}*.51f;
         if(!front)l.knee=l.knee+Joint{1.3f+3.4f*swing,.45f*side,.78f*swing}*pull;
@@ -428,6 +449,7 @@ struct Rig {
             if(p.scoop>0&&(!p.reachSide||side*p.reachSide>0)){
                 // Extend only a paw already airborne. No new contact.
                 float k=p.scoop*sm(.18f,3.6f,l.pad.z-3.42f+air)*(1-p.drag);
+                scoopTravel=std::max(scoopTravel,k*V{6.35f*s,6.35f*.337f*c-1.47f*.948f}.len());
                 l.pad.f+=k*6.35f;l.pad.z+=k*1.47f;
                 l.knee.f+=k*3.65f;l.knee.z+=k*1.95f;
             }

@@ -158,10 +158,17 @@ struct GroundContacts {
     static constexpr float touchTolerance=.041f;
     struct Toe {
         V anchor{},correction{};
-        float swing=1,clearance=0;
+        float swing=1,clearance=0,lower=0;
         bool held=false;
     };
     std::array<Toe,4> toes{};
+    float scoopTravel=0;
+    static float reachSquared(const Rig& rig,const Leg& leg,V shift){
+        float along=shift.y/.337f;
+        float f=leg.pad.f-leg.root.f+shift.x*rig.s+along*rig.c;
+        float s=leg.pad.s-leg.root.s+shift.x*rig.c-along*rig.s;
+        return f*f+s*s;
+    }
     static bool inUse(const Rig& r,const Leg& leg){
         // The stroke identifier lasts through the shoulder's rebound.
         // The pad can bear weight again as soon as the wrist returns.
@@ -174,9 +181,13 @@ struct GroundContacts {
     }
     void solve(float dt,V center,float k,Pet kind,Pose& p){
         Rig rig(p,kind);
+        scoopTravel=rig.scoopTravel;
+        unsigned prior=0;
+        bool loaded=false;
         for(const auto& leg:rig.feet){
             int i=(leg.front?0:2)+int(leg.side<0);
             Toe& toe=toes[i];
+            if(toe.held)prior|=1u<<i;
             auto& out=p.ground.contact[i];
             V nominal=center+rig.screen(leg.pad)*k;
             if(inUse(rig,leg)){toe={};continue;}
@@ -194,9 +205,19 @@ struct GroundContacts {
                 // Support the chest until a wrist or the other rear
                 // paw can take the load during release.
                 if(!leg.front&&p.ground.hauling&&!p.gripping&&!toes[i^1].held&&p.drag>.06f)brace=true;
-                if(strain<=(brace?6.8f:3.25f)){
+                // When both hind feet stretch forward on a vertical pull,
+                // start a recovery before the next report moves both hips
+                // past them. The transfer below retains the last support.
+                // Leave a slow settled grip to CarefulPull's alternating
+                // clock. During pickup or release the pull weight alone
+                // understates how fast the body is still moving.
+                bool careful=p.drag>=.965f&&p.pull<=.22f;
+                bool collect=!leg.front&&p.drag>.01f&&p.ground.hauling&&!careful&&
+                             reachSquared(rig,leg,diff)>22.f*22.f;
+                if(!collect&&strain<=(brace?6.8f:3.25f)){
                     out.shift=diff;
-                    out.support=toe.held=true;
+                    out.support=toe.held=loaded=true;
+                    toe.lower=0;
                     toe.correction=diff;
                     continue;
                 }
@@ -216,7 +237,7 @@ struct GroundContacts {
                 out.rise=z*toe.clearance;
                 if(u==1){
                     toe.correction={};out.rise=0;
-                    if(grounded){toe.anchor=nominal;out.support=toe.held=true;}
+                    if(grounded){toe.anchor=nominal;out.support=toe.held=loaded=true;}
                 }
             }else{
                 // The planned stride is already picking the paw up.
@@ -225,7 +246,67 @@ struct GroundContacts {
                 out.shift=toe.correction;
                 if(toe.correction.dot(toe.correction)<1e-6f)toe.correction={};
             }
+            if(toe.lower>0){
+                // Release the extra support from the actual previous height.
+                float z=std::max(0.f,leg.pad.z+out.rise-3.42f);
+                toe.lower=std::min(std::max(0.f,z-touchTolerance),toe.lower*std::exp(-dt/.025f));
+                out.rise-=toe.lower;
+                if(toe.lower<.0001f)toe.lower=0;
+            }
+            // During the first few airborne frames a correction from the
+            // prior stance and a turning hip can pull in opposite directions.
+            // Absorb only that free swing in the knee, never a planted pad.
+            if(!out.support&&leg.pad.z+out.rise>3.42f+touchTolerance&&
+               out.shift.dot(out.shift)>.00001f){
+                V v=rot(out.shift,-p.roll);
+                float f=leg.pad.f-leg.root.f+v.x*rig.s+v.y*rig.c/.337f;
+                float s=leg.pad.s-leg.root.s+v.x*rig.c-v.y*rig.s/.337f;
+                float fold=Leg::flexion(f,s,reachSquared(rig,leg,{}));
+                if(fold>0)out.shift=out.shift-rot(V{f*rig.s+s*rig.c,.337f*(f*rig.c-s*rig.s)}*fold,p.roll);
+            }
         }
+        // The walking planner and the final correction can each release
+        // a different pair. Transfer the load before the last toe lifts.
+        // Leave a true bound, roll, or tucked resting pose alone.
+        if(!loaded&&rig.air<=.001f&&p.sit<.09f&&p.down<.01f&&p.ball<.001f&&
+           p.fall<.001f&&p.purr<.001f&&p.spin==0&&(p.ground.flight<.999f||p.run<=.15f))
+            transfer(rig,center,k,p,prior);
+    }
+    void transfer(const Rig& rig,V center,float k,Pose& p,unsigned prior){
+        int best=-1;float cost=1e6f;
+        V anchor{},correction{};
+        float lift=0;
+        for(const auto& leg:rig.feet){
+            // A held mouse button alone does not occupy a wrist. The paw
+            // stays available as long as the animal is still chasing it.
+            if(leg.front&&(leg.swat||p.drag>.01f))continue;
+            int i=(leg.front?0:2)+int(leg.side<0);
+            const Toe& toe=toes[i];
+            bool held=(prior&(1u<<i))!=0;
+            // Lower the selected pad onto the floor in the rig, then solve
+            // the horizontal correction against the previous desktop point.
+            Joint flat=leg.pad;flat.z=3.42f;
+            V pos=center+rig.screen(flat)*k;
+            V shift=held?(toe.anchor-pos)/k:p.ground.contact[i].shift;
+            float strain=std::sqrt(shift.x*shift.x+3.1f*shift.y*shift.y);
+            float height=std::max(0.f,leg.pad.z-3.42f);
+            // A small displacement in screen y is a much longer step
+            // into the scene. Prefer the foot under the shoulder/hip,
+            // before the receding support would stretch through the torso.
+            float reach=std::sqrt(reachSquared(rig,leg,shift));
+            // A frame hitch may span a full stance during a fast bound.
+            // Allow that stride to take off if no leg can reach the floor.
+            if(p.run>.15f&&p.ground.flight>.2f&&reach>32.f)continue;
+            float score=strain+1.7f*height+(held?0.f:6.5f)+2.25f*std::max(0.f,reach-14.f);
+            if(score>=cost)continue;
+            cost=score;best=i;correction=shift;lift=leg.pad.z-3.42f;
+            anchor=held?toe.anchor:pos+shift*k;
+        }
+        if(best<0)return;
+        auto& toe=toes[best];
+        toe.anchor=anchor;toe.held=true;toe.swing=1;toe.correction=correction;
+        toe.lower=std::max(0.f,lift);
+        p.ground.contact[best]={correction,-lift,true};
     }
 };
 } // namespace ink

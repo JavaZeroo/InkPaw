@@ -1,6 +1,52 @@
 #pragma once
 
+static int testPaperHandoff(){
+    Artist artist;
+    constexpr int w=256;
+    std::vector<Color> before(w*w),after(w*w);
+    int count=0;
+    for(float side:{-1.f,1.f})for(Pet kind:{Ink,XiaoHei,Rabbit})
+    for(double t:{.033,.16,.37,.52,.71,.92,1.91,2.64,2.75}){
+        ShortcutPlayer player;
+        player.play(Shortcut::Copy,0,side);
+        Pose pose;pose.yaw=-.63f*side;
+        pose.keys=player.frame(t);
+        auto from=pose.keys.current;
+        REQUIRE(from.action==Shortcut::Copy&&from.paper.opacity>0);
+        REQUIRE(player.animating(t)==(t<.72||t>2.56));
+        artist.paint(before.data(),w,w,120,{128,132},pose,Style{kind});
+        player.play(Shortcut::Paste,t,-side);
+        pose.keys=player.frame(t);
+        auto to=pose.keys.current;
+        REQUIRE(to.paper.origin==from.u&&to.paper.opacity==from.paper.opacity);
+        REQUIRE(to.side==side&&!to.quick&&pose.keys.previous.paper.opacity==0);
+        artist.paint(after.data(),w,w,120,{128,132},pose,Style{kind});
+        REQUIRE(before==after); // no jump or duplicate paper even for a mid-lift paste
+        for(int i=1;i<90;++i){
+            auto f=player.frame(t+i/120.);
+            REQUIRE(f.current.paper.opacity+f.previous.paper.opacity<=1.00001f);
+        }
+        REQUIRE(!player.frame(t+.73).visible());
+        player.play(Shortcut::Paste,t+.29,-side);
+        auto next=player.frame(t+.30);
+        REQUIRE(next.current.quick&&next.current.side==side&&next.current.paper.origin<0);
+        REQUIRE(!player.active(t+.75)&&!player.frame(t+.75).visible());
+        ++count;
+    }
+    for(bool interrupt:{false,true}){
+        ShortcutPlayer player;
+        player.play(Shortcut::Copy,0,-1);
+        REQUIRE(!player.active(2.81)&&!player.frame(2.81).visible());
+        if(interrupt)player.play(Shortcut::Find,.22,-1);
+        double at=interrupt?.42:3.2;
+        player.play(Shortcut::Paste,at,1);
+        REQUIRE(player.handoff.origin<0&&!player.quick&&player.side==1);
+    }
+    std::printf("PASS: %d pixel-identical paper handoffs, repeat, expiry and interruption.\n",count);
+    return 0;
+}
 int testShortcuts(){
+    REQUIRE(!testPaperHandoff());
     int bindings=0,interruptions=0,poses=0;
     ShortcutKeys keys;
     int reads=0;

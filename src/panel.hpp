@@ -304,7 +304,7 @@ struct Panel {
     }
     void shortcutPanel(Painter& a,const Settings& config){
         toggle(a,KeyFx,{309,74,425,32},L"在桌面显示快捷键动画",config.keyFx);
-        a.label(L"点选动作即可预览，不会执行相应的操作。",{309,108,428,28},13,quiet);
+        a.label(L"点选只预览动作。重做也支持 Ctrl + Shift + Z。",{309,108,428,28},13,quiet);
         for(unsigned i=0;i<shortcuts.size();++i){
             const auto& item=shortcuts[i];
             Box tile{310.f+(i%2)*218.f,144.f+(i/2)*56.f,206,47};
@@ -318,7 +318,7 @@ struct Panel {
             a.fill(cap,0xffffff,6,selected?0xe4c177:0xdedbd4,.95f);
             a.label(item.label,cap,13,selected?0x774b0d:0x59544b,true,1);
         }
-        a.label(L"重做也支持 Ctrl + Shift + Z。",{310,365,425,24},13,quiet);
+        a.label(L"桌面上复制后马上粘贴，小猫会把刚才那张纸贴下去。",{310,365,425,24},13,quiet);
         a.label(L"只识别这些组合键，不读取剪贴板或保存输入内容。",{310,388,425,25},13,quiet);
         a.label(L"预览速度",{310,420,92,33},14,graphite);
         const wchar_t* speeds[]={L"0.25×",L"0.5×",L"1×"};
@@ -361,7 +361,7 @@ struct Panel {
         button(a,Key1+2,{582,384,153,31},keyNames[2],config.hotkey==2,13);
         link(Reset,{306,422,108,33});a.label(L"恢复默认设置",{308,422,135,32},13,hover==Reset?graphite:0x82612c);
         if(hotkeyFailed)a.label(L"组合键已占用，请换一组或用托盘菜单暂停。",{420,422,317,32},12,0x995421,false,2);
-        else a.label(L"InkPaw  1.12.2",{564,422,173,32},12,quiet,false,2);
+        else a.label(L"InkPaw  1.13.0",{564,422,173,32},12,quiet,false,2);
     }
     void playgroundBase(Painter& a,const Settings& config,bool paused){
         a.label(L"墨爪",{22,13,65,38},23,graphite,true);

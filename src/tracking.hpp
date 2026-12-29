@@ -2,6 +2,60 @@
 #include "platform.hpp"
 
 namespace ink {
+// The marker belongs to the monitor under the pointer. The moving skeleton
+// belongs to the screen the body has actually reached. All distances passed
+// to IK remain in virtual desktop pixels throughout a scale transition.
+struct BodyScale {
+    struct Spring {
+        float value=1,target=1,speed=0,reserve=1;
+        bool moving()const{return value!=target||speed!=0;}
+        void reset(float x){value=target=reserve=x;speed=0;}
+        void advance(float dt){
+            if(!moving()){reserve=value;return;}
+            // A critically damped spring in log scale preserves velocity
+            // on a reversal and bounds the relative change per frame.
+            constexpr float k=29.f;
+            float delta=std::log(value/target),v=speed+k*delta,decay=std::exp(-k*dt);
+            float next=(delta+v*dt)*decay;
+            speed=std::clamp((speed-k*v*dt)*decay,-2.65f,2.65f);
+            float step=std::min(.042f,dt*2.65f);
+            value*=std::exp(std::clamp(next-delta,-step,step));
+            if(std::abs(value-target)<target*.0001f&&std::abs(speed)<.003f){value=target;speed=0;}
+            reserve=moving()?std::max({reserve,value,target}):value;
+        }
+    } dpi,pixels;
+    RECT screen{};
+    double last=-1;
+    bool moving()const{return dpi.moving()||pixels.moving();}
+    static bool entered(V center,RECT from,RECT to,float margin){
+        // Hysteresis only along the shared edge. A pet following the top of
+        // the desktop may have its center above both monitors.
+        if(from.right<=to.left&&center.x<to.left+margin)return false;
+        if(from.left>=to.right&&center.x>to.right-margin)return false;
+        if(from.bottom<=to.top&&center.y<to.top+margin)return false;
+        if(from.top>=to.bottom&&center.y>to.bottom-margin)return false;
+        return true;
+    }
+    void sample(double t,const Monitor& pointer,V at,V center,bool visible,float logical){
+        if(!visible||last<0||t<last){
+            screen=pointer.screen;last=t;
+            dpi.reset(pointer.dpi);
+            pixels.reset(std::min(432.f,logical*pointer.dpi));
+            return;
+        }
+        float dt=std::clamp(float(t-last),0.f,.035f);last=t;
+        // The body can already extend over a horizontal seam when the
+        // pointer rests just below it. Ignore one-pixel pointer chatter too.
+        if(entered(at,screen,pointer.screen,4)&&entered(center,screen,pointer.screen,12)){
+            screen=pointer.screen;dpi.target=pointer.dpi;
+        }
+        // A manual resize and a monitor crossing can overlap. Limit the
+        // combined change in physical leg length, not each factor in turn.
+        pixels.target=std::min(432.f,logical*dpi.target);
+        dpi.advance(dt);pixels.advance(dt);
+    }
+};
+
 // A text editor is allowed to hide its pointer while the user types.
 // The location and the HCURSOR have separate lifetimes.
 struct CursorSample {

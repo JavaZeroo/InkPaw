@@ -102,7 +102,11 @@ static int testEditingFlow(){
             bool focusChange=scenario==1||scenario==3;
             if(event(2.)){waiting=d.center;CHECK(a.space.stage==TextSpace::Parked);}
             if(event(2.1))a.wheel(t,120,d.at);
-            if(event(2.4))a.react(Shortcut::Paste,t,false);
+            if(event(2.25))a.react(Shortcut::Copy,t,false);
+            if(event(2.4)){
+                a.react(Shortcut::Paste,t,false);
+                CHECK(a.keys.handoff.origin>0);
+            }
             if(event(2.6)){d.at=at(-210,0);d.press(t,true);d.press(t+.0001,false);}
             if(event(3.1))d.press(t,true);
             if(t>=3.12&&t<=3.8)d.at=at(mix(-210,410,sm(3.12f,3.8f,float(t))),0);

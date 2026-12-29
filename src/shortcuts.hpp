@@ -46,19 +46,33 @@ struct ShortcutKeys {
     }
 };
 
+// Only the phase and visibility of a drawn sheet survive a copy. No
+// application identity, text, or clipboard data is needed for a handoff.
+struct PaperCue {
+    float origin=-1,opacity=0;
+};
 struct KeyCue {
     Shortcut action=Shortcut::None;
     float u=0,side=1,weight=0;
+    PaperCue paper{};
+    bool quick=false;
+    bool visible()const{return weight>0||paper.opacity>0;}
 };
-struct KeyFrame {KeyCue current{},previous{};};
+struct KeyFrame {
+    KeyCue current{},previous{};
+    bool visible()const{return current.visible()||previous.visible();}
+};
 struct ShortcutPlayer {
     static constexpr float duration=.72f;
+    static constexpr float carry=2.8f,repeat=.45f;
     static constexpr float loop=1.22f;
     static constexpr int frames=60;
     double begin=-100;
     Shortcut action=Shortcut::None;
     KeyCue outgoing{};
+    PaperCue handoff{};
     float side=1;
+    bool quick=false;
     static float smooth(float v){
         float f=std::clamp(v,0.f,1.f);
         return f*f*(3.f-2.f*f);
@@ -68,12 +82,29 @@ struct ShortcutPlayer {
         float u=elapsed/duration;
         return {cmd,u,direction,smooth(u/.13f)*smooth((1-u)/.26f)};
     }
-    bool active(double t)const{return action!=Shortcut::None&&t-begin<duration;}
+    bool active(double t)const{
+        return action!=Shortcut::None&&t>=begin&&t-begin<(action==Shortcut::Copy?carry:quick?repeat:duration);
+    }
+    bool animating(double t)const{
+        return active(t)&&(action!=Shortcut::Copy||t-begin<duration||t-begin>carry-.24f);
+    }
     KeyFrame frame(double t)const{
         if(!active(t))return {};
-        float elapsed=float(t-begin);
+        float age=float(t-begin);
+        float elapsed=quick?age*(duration/repeat):age;
         KeyFrame result{sample(action,elapsed,side),outgoing};
-        result.previous.weight*=1-smooth(elapsed/(duration*.13f));
+        float fade=1-smooth(elapsed/(duration*.13f));
+        result.previous.weight*=fade;
+        result.previous.paper.opacity*=fade;
+        auto& c=result.current;
+        c.quick=quick;
+        if(action==Shortcut::Copy){
+            c.action=action;c.side=side;c.u=std::min(1.f,elapsed/duration);
+            float keep=(1-fade)*(1-smooth((age-carry+.24f)/.24f));
+            c.paper={c.u,keep*(1-.22f*smooth((c.u-.64f)/.36f))};
+        }else if(handoff.origin>=0){
+            c.paper={handoff.origin,fade*handoff.opacity+c.weight};
+        }
         return result;
     }
     void play(Shortcut cmd,double t,float direction){
@@ -81,8 +112,15 @@ struct ShortcutPlayer {
         // Fade out the visible gesture rather than queueing a long series
         // of animations when the user copies and pastes in quick succession.
         KeyFrame prior=frame(t);
-        outgoing=prior.current.weight>=prior.previous.weight?prior.current:prior.previous;
-        begin=t;action=cmd;side=direction<-.16f?-1.f:1.f;
+        auto visible=[](const KeyCue& q){return std::max(q.weight,q.paper.opacity);};
+        outgoing=visible(prior.current)>=visible(prior.previous)?prior.current:prior.previous;
+        bool link=cmd==Shortcut::Paste&&prior.current.action==Shortcut::Copy&&
+                  prior.current.paper.opacity>.002f;
+        quick=cmd==Shortcut::Paste&&action==Shortcut::Paste&&t>=begin&&t-begin<.58;
+        handoff=link?prior.current.paper:PaperCue{};
+        if(link&&outgoing.action==Shortcut::Copy)outgoing.paper.opacity=0;
+        if(!link&&!quick)side=direction<-.16f?-1.f:1.f;
+        begin=t;action=cmd;
     }
 };
 } // namespace ink

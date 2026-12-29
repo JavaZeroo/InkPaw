@@ -3,8 +3,8 @@
 
 namespace ink {
 // Closed cubic outlines for the line art in the supplied character sheet.
-// The winding pass uses the spare "part" field of the existing distance map.
-// This preserves the outer sticker contour and needs no per-frame heap storage.
+// A contiguous, reusable tile holds squared distances to the outline. Reduce
+// overlapping segments before taking the square root once per boundary pixel.
 struct InkPath {
     Canvas& b;
     V pts[208];
@@ -46,12 +46,29 @@ struct InkPath {
         }
         if(box.l>=box.r||box.t>=box.b)return;
         b.touched.merge(box);
-        // Distances need only be accurate in the thin band around the curve.
+        const int stride=box.r-box.l;
+        const size_t count=size_t(stride)*(box.b-box.t);
+        if(count>b.distances.size())b.distances.resize(std::max(count,b.distances.size()*2));
+        auto* band=b.distances.data();
+        std::fill_n(band,count,1e8f);
         for(int i=closed?0:1;i<n;++i){
-            V a=pts[i?i-1:n-1],z=pts[i];
-            b.capsule(a,z,0,0,halo,[&](int j,float d){
-                auto& edge=b.map[j].part;edge=std::min(edge,d);
-            });
+            V a=b.pix(pts[i?i-1:n-1]),z=b.pix(pts[i]),ab=z-a;
+            float len=ab.len();
+            V axis=len>.0001f?ab/len:V{1,0};
+            if(len<=.0001f)len=0;
+            Rect area=b.bound((a.x+z.x)*.5f,(a.y+z.y)*.5f,
+                              halo+std::abs(ab.x)*.5f,halo+std::abs(ab.y)*.5f);
+            int left=std::max(area.l,box.l),right=std::min(area.r,box.r);
+            for(int y=std::max(area.t,box.t);y<std::min(area.b,box.b);y++){
+                float dy=y+.5f-a.y;
+                auto* row=band+(y-box.t)*stride;
+                for(int x=left;x<right;x++){
+                    float dx=x+.5f-a.x;
+                    float u=dx*axis.x+dy*axis.y,v=dy*axis.x-dx*axis.y;
+                    float away=std::max(0.f,std::max(-u,u-len));
+                    row[x-box.l]=std::min(row[x-box.l],away*away+v*v);
+                }
+            }
         }
         if(closed){
             // Use a half-open scan rule at vertices. A negative distance
@@ -66,17 +83,20 @@ struct InkPath {
                 for(int y=y0;y<y1;++y){
                     int x=std::max(box.l,int(std::ceil(a.x+(y+.5f-a.y)*step-.5f)));
                     if(x>=box.r)continue;
-                    auto& d=b.map[y*b.w+x].part;
-                    d=d==0?-.000001f:-d;
+                    auto& d=band[(y-box.t)*stride+x-box.l];
+                    d=d==0?-1e-12f:-d;
                 }
             }
         }
         for(int y=box.t;y<box.b;++y){
             bool inside=false;
+            auto* row=band+(y-box.t)*stride;
             for(int x=box.l;x<box.r;++x){
                 auto& texel=b.map[y*b.w+x];
-                float d=texel.part;texel.part=1e4f;
-                if(d<0){inside=!inside;d=-d;}
+                float square=row[x-box.l];
+                if(square<0){inside=!inside;square=-square;}
+                if(!inside&&square==1e8f)continue;
+                float d=std::sqrt(square);
                 if(inside)d=-d;
                 float outer=d-radius;
                 float prior=texel.shape;

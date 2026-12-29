@@ -31,27 +31,41 @@ struct Rect {
 // A local distance field keeps the outer contour continuous when limbs overlap.
 // Evaluate each primitive in a tight bounding box and only store the narrow band.
 struct Canvas {
-    struct Texel {float shape=1e4f,part=1e4f;Color color=0;};
+    struct Texel {float shape=1e4f;Color color=0;};
     std::vector<Texel> map;
+    // Contiguous working distances let the compiler evaluate several
+    // neighboring pixels per instruction without strided scatter stores.
+    std::vector<float> part,distances;
     int w=0,h=0;
     V origin{};
     Color* pixel=nullptr;
     float scale=1,edge=2,pad=6;
-    Rect dirty{},inked{},touched{};
-    void begin(Color* pixels,int width,int height,float size,V center){
+    Rect dirty{},inked{},touched{},covered{};
+    void begin(Color* pixels,int width,int height,float size,V center,bool reuse=false){
         // Clear every texel actually visited by distance calculations, including
         // the fringe outside the visible outline. The transparent border of a
         // large DIB does not need another full distance-map write every frame.
-        if(w!=width||h!=height)map.assign(size_t(width)*height,Texel{});
-        else if(touched.r>touched.l){
-            for(int y=touched.t;y<touched.b;y++)
-                std::fill(map.data()+y*w+touched.l,map.data()+y*w+touched.r,Texel{});
+        bool same=w==width&&h==height;
+        if(!same){
+            map.assign(size_t(width)*height,Texel{});
+            part.assign(map.size(),1e4f);
         }
+        else if(touched.r>touched.l){
+            for(int y=touched.t;y<touched.b;y++){
+                std::fill(map.data()+y*w+touched.l,map.data()+y*w+touched.r,Texel{});
+                std::fill(part.data()+y*w+touched.l,part.data()+y*w+touched.r,1e4f);
+            }
+        }
+        // Only the live, privately owned DIB can carry pixels across
+        // calls. Previews and caller-supplied buffers get a full clear.
+        if(reuse&&same&&pixel==pixels){
+            if(covered.l<covered.r)for(int y=covered.t;y<covered.b;y++)
+                std::fill(pixel+y*w+covered.l,pixel+y*w+covered.r,0);
+        }else std::fill(pixels,pixels+map.size(),0);
         pixel=pixels;w=width;h=height;origin=center;scale=size;
         edge=std::max(1.25f,1.94f*size);
         pad=edge+std::max(2.25f,size*3.35f);
-        std::fill(pixel,pixel+map.size(),0);
-        dirty=inked=touched={w,h,0,0};
+        covered=dirty=inked=touched={w,h,0,0};
     }
     Rect bound(float x,float y,float dx,float dy)const{
         return {std::max(0,int(x-dx)),std::max(0,int(y-dy)),std::min(w,int(x+dx)+1),std::min(h,int(y+dy)+1)};
@@ -65,7 +79,7 @@ struct Canvas {
         if(sphere){
             if(rb>ra){a=b;ra=rb;}
             Rect box=bound(a.x,a.y,outer,outer);
-            if constexpr(writesMap)touched.merge(box);
+            if constexpr(writesMap)touched.merge(box);else covered.merge(box);
             for(int y=box.t;y<box.b;++y){
                 float dy=y+.5f-a.y;dy*=dy;
                 for(int x=box.l;x<box.r;++x){
@@ -77,7 +91,7 @@ struct Canvas {
         }
         float midX=(a.x+b.x)*.5f,midY=(a.y+b.y)*.5f;
         Rect box=bound(midX,midY,outer+.5f*std::abs(ab.x),outer+.5f*std::abs(ab.y));
-        if constexpr(writesMap)touched.merge(box);
+        if constexpr(writesMap)touched.merge(box);else covered.merge(box);
         V unit=ab/len;
         float slope=(rb-ra)/len,c=std::sqrt(std::max(.000001f,1-slope*slope)),k=slope/c;
         for(int y=box.t;y<box.b;++y){
@@ -87,8 +101,16 @@ struct Canvas {
                 float u=dx*unit.x+dy*unit.y;
                 float v=std::abs(dy*unit.x-dx*unit.y);
                 float t=u+v*k;
-                float sd=t<0?std::sqrt(u*u+v*v)-ra:(t>len?std::sqrt((u-len)*(u-len)+v*v)-rb:v*c-u*slope-ra);
-                put(y*w+x,sd);
+                if constexpr(writesMap){
+                    // Nearest sphere of the tapered capsule, including
+                    // the two end caps, with no per-pixel branch.
+                    float center=std::clamp(t,0.f,len);
+                    float d=u-center;
+                    put(y*w+x,std::sqrt(d*d+v*v)-(ra+slope*center));
+                }else{
+                    float sd=t<0?std::sqrt(u*u+v*v)-ra:(t>len?std::sqrt((u-len)*(u-len)+v*v)-rb:v*c-u*slope-ra);
+                    put(y*w+x,sd);
+                }
             }
         }
     }
@@ -96,7 +118,7 @@ struct Canvas {
         V a=pix(pos);rx=std::max(.035f,rx*scale);ry=std::max(.035f,ry*scale);
         float c=std::cos(angle),s=std::sin(angle);
         Rect box=bound(a.x,a.y,std::abs(c)*rx+std::abs(s)*ry+border,std::abs(s)*rx+std::abs(c)*ry+border);
-        if constexpr(writesMap)touched.merge(box);
+        if constexpr(writesMap)touched.merge(box);else covered.merge(box);
         float ix=1/rx,iy=1/ry;
         for(int y=box.t;y<box.b;++y){
             float dy=y+.5f-a.y;
@@ -116,12 +138,12 @@ struct Canvas {
     void bone(V a,V b,float ra,float rb,float softness=1.8f){
         mark(a,ra);mark(b,rb);
         float k=std::max(.03f,softness*scale);
-        capsule<true>(a,b,ra,rb,pad,[&](int i,float d){auto& t=map[i];t.part=join(t.part,d,k);});
+        capsule<true>(a,b,ra,rb,pad,[&](int i,float d){part[i]=join(part[i],d,k);});
     }
     void bead(V p,float r,float k=2){bone(p,p,r,r,k);}
     void egg(V p,float x,float y,float angle=0,float softness=2){
         mark(p,std::max(x,y)*1.42f);float k=softness*scale;
-        oval<true>(p,x,y,angle,pad,[&](int i,float d){auto& t=map[i];t.part=join(t.part,d,k);});
+        oval<true>(p,x,y,angle,pad,[&](int i,float d){part[i]=join(part[i],d,k);});
     }
     void flush(Color color,float rim=0,float softness=2.4f,V root={},float fade=0){
         V base=pix(root);
@@ -129,9 +151,9 @@ struct Canvas {
         float k=std::max(.12f,softness*scale);
         float fringe=std::max(.72f,scale*.46f);
         for(int y=dirty.t;y<dirty.b;++y)for(int x=dirty.l;x<dirty.r;++x){
-            auto& t=map[y*w+x];float d=t.part;
+            auto& t=map[y*w+x];float d=part[y*w+x];
             if(d>9900)continue;
-            t.part=1e4f;
+            part[y*w+x]=1e4f;
             float before=t.shape;
             t.shape=join(before,d,k);
             if(before>0&&d<before)t.color=color;
@@ -151,6 +173,7 @@ struct Canvas {
         inked.merge(dirty);dirty={w,h,0,0};
     }
     void finish(bool outline,float alpha=1,float contour=0,Color strokeColor=0){
+        covered.merge(inked);
         for(int y=inked.t;y<inked.b;++y)for(int x=inked.l;x<inked.r;++x){
             int i=y*w+x;auto t=map[i];
             if(t.shape>edge+.7f)continue;
@@ -167,6 +190,7 @@ struct Canvas {
         V a=pix(p);float c=std::cos(angle),s=std::sin(angle);
         rx*=scale;ry*=scale;
         Rect box=bound(a.x,a.y,std::abs(c)*rx+std::abs(s)*ry+1,std::abs(s)*rx+std::abs(c)*ry+1);
+        covered.merge(box);
         // q^3 times opacity vanishes below the compositing cutoff. Use a
         // conservative bound and keep the original per-pixel formula at the edge.
         const float visible=1-std::cbrt(.00198f/opacity);
@@ -225,6 +249,7 @@ struct Canvas {
         halfX*=scale;halfY*=scale;radius=std::min({radius*scale,halfX,halfY});
         Rect box=bound(mid.x,mid.y,std::abs(c)*halfX+std::abs(s)*halfY+1,
                        std::abs(s)*halfX+std::abs(c)*halfY+1);
+        covered.merge(box);
         for(int y=box.t;y<box.b;y++)for(int x=box.l;x<box.r;x++){
             float dx=x+.5f-mid.x,dy=y+.5f-mid.y;
             float u=std::abs(dx*c+dy*s)-halfX+radius;

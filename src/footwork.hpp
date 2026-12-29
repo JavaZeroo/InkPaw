@@ -108,6 +108,9 @@ struct Footwork {
         float liveWeight=(1-p.paw)*(1-sm(.289f,.405f,quiet))*(1-sm(.015f,.975f,p.drag));
         p.ground.flight=gallop.weight;
         p.ground.suspension=gallop.suspension(fract(phase+.37f));
+        // Distance can stop advancing halfway through a bound. Settle the
+        // spine with actual speed even as the running legs finish blending.
+        p.ground.airWeight=sm(.95f,2.42f,gallop.pace);
         p.ground.weight=liveWeight;
         float easeBody=ease(dt,.108f);
         bounce=mix(bounce,targetBounce,easeBody);
