@@ -27,6 +27,58 @@ inline RECT protectedText(const FieldInfo& info,POINT mouse,const RECT& work,flo
     return {mouse.x-x,mouse.y-y,mouse.x+x,mouse.y+y+rnd(22*dpi)};
 }
 
+// Only the small reading area around the insertion point should trigger
+// fading. A large editor rectangle is useful for routing, not for opacity.
+inline RECT readingLine(const FieldInfo& info,POINT mouse,float dpi,RECT prior={}){
+    if(info.hasCaret()){
+        mouse={(info.caret.left+info.caret.right)/2,(info.caret.top+info.caret.bottom)/2};
+    }else if(info.hasField()){
+        if(usableField(prior)&&PtInRect(&info.field,{(prior.left+prior.right)/2,(prior.top+prior.bottom)/2}))
+            return prior;
+        if(!PtInRect(&info.field,mouse))return {};
+        if(info.field.bottom-info.field.top<48*dpi)mouse.y=(info.field.top+info.field.bottom)/2;
+    }else if(usableField(prior))return prior;
+    int dx=rnd(54*dpi),dy=rnd(12*dpi);
+    return {mouse.x-dx,mouse.y-dy,mouse.x+dx,mouse.y+dy};
+}
+
+// Measure the private, unattenuated pet bitmap. Nothing from the desktop
+// or editor is sampled. Distinct enter/exit thresholds and a short hold
+// keep IME changes and individual strokes from flashing the whole layer.
+struct PetOpacity {
+    float value=1,from=1,goal=1;
+    double begin=0,holdUntil=-1;
+    bool obscured=false;
+    bool moving()const{return value!=goal;}
+    static bool covers(RECT band,POINT origin,const Color* pixels,int width,int height,bool staying){
+        if(!usableField(band))return false;
+        int left=std::max(0,int(band.left-origin.x)),top=std::max(0,int(band.top-origin.y));
+        int right=std::min(width,int(band.right-origin.x)),bottom=std::min(height,int(band.bottom-origin.y));
+        if(left>=right||top>=bottom)return false;
+        int area=int(band.right-band.left)*int(band.bottom-band.top);
+        int needed=(area*(staying?3:10)+99)/100;
+        if((right-left)*(bottom-top)<needed)return false;
+        for(int y=top;y<bottom;++y){
+            const Color* row=pixels+y*width;
+            for(int x=left;x<right;++x)
+                if((row[x]>>24)>=128&&--needed<=0)return true;
+        }
+        return false;
+    }
+    BYTE update(double t,bool covered,bool selecting){
+        if(moving()){
+            float duration=goal<from?.073f:.195f;
+            float f=sm(0,duration,float(t-begin));
+            value=f>=1?goal:mix(from,goal,f);
+        }
+        obscured=covered;
+        if(covered||selecting)holdUntil=t+.082;
+        float target=(covered||selecting||t<holdUntil)?.23f:1.f;
+        if(target!=goal){from=value;goal=target;begin=t;}
+        return BYTE(rnd(value*255));
+    }
+};
+
 // Infer an input burst from session timestamps after excluding pointer
 // activity. A single modifier is never enough to move a pet in a non-editor.
 struct ActivityClock {
@@ -55,7 +107,7 @@ struct Writing {
         bool initialized=false,clicked=false,ibeam=false;
         unsigned ticket=0;
         FieldInfo field{};
-        RECT box{};
+        RECT box{},line{};
     } s;
     FieldProbe probe;
     HCURSOR text=LoadCursorW(nullptr,IDC_IBEAM);
@@ -74,7 +126,7 @@ struct Writing {
             if(click)s.verifyAt=0;
             return;
         }
-        s.field={};s.ticket=0;s.box={};s.askedAt=-100;s.checkedAt=-100;
+        s.field={};s.ticket=0;s.box=s.line={};s.askedAt=-100;s.checkedAt=-100;
         s.focus=nullptr;
     }
     template<class Editor=ActiveEditor>
@@ -111,10 +163,10 @@ struct Writing {
         if(!input&&!recent&&!justClicked&&!s.ticket&&!refresh)return s.box;
         HWND owner=Editor::owner();
         if(!owner||owner==panel||owner==GetDesktopWindow()||owner==GetShellWindow()){
-            s.box={};s.ticket=0;return {};
+            s.box=s.line={};s.ticket=0;return {};
         }
         if(owner!=s.owner){
-            s.owner=owner;s.ticket=0;s.field={};s.box={};s.askedAt=-100;s.checkedAt=-100;
+            s.owner=owner;s.ticket=0;s.field={};s.box=s.line={};s.askedAt=-100;s.checkedAt=-100;
         }
         bool updated=s.ticket&&probe.poll(s.ticket,s.field);
         if(updated||t-s.askedAt>.55)s.ticket=0;
@@ -157,6 +209,7 @@ struct Writing {
         if(inside&&info.edit&&!info.hasField()&&!info.hasCaret())return s.box;
         RECT updatedBox=protectedText(info,point,mon.work,mon.dpi,size);
         if(!intersects(updatedBox,mon.work))return inside?s.box:RECT{};
+        s.line=readingLine(info,point,mon.dpi,inside?s.line:RECT{});
         s.box=updatedBox;
         if(!s.focus)s.focus=Editor::focus();
         return s.box;

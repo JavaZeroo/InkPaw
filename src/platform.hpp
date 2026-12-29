@@ -36,6 +36,15 @@ constexpr wchar_t MUTEX_NAME[]=L"Local\\InkPaw.D265A70B-BCD2-491F-8C83-38881D364
 constexpr UINT WM_TRAY=WM_APP+27, WM_REOPEN=WM_APP+28, WM_VOLUME_EVENT=WM_APP+29, WM_QUIT_INK=WM_APP+30;
 constexpr const wchar_t* modes[]={L"系统指针",L"圆点",L"爪印",L"仅宠物"};
 constexpr int pointerModes=int(std::size(modes));
+enum class WorkMode { Daily, Precision, Present };
+constexpr const wchar_t* workNames[]={L"日常",L"精细操作",L"演示"};
+constexpr float markerSizes[]={.78f,1.f,1.36f};
+constexpr Color markerColors[]={0xffc046,0x50ddba,0x58acff,0xff829a,0xb99aff};
+struct MarkerStyle {
+    int size=1,color=0;
+    float scale()const{return markerSizes[size];}
+    Color accent()const{return markerColors[color];}
+};
 inline int markerFor(int mode,bool down){return mode==3?int(down):mode;}
 constexpr const wchar_t* keyNames[]={L"关闭",L"Ctrl+Alt+P",L"Ctrl+Alt+Shift+P"};
 constexpr int keyCount=int(std::size(keyNames));
@@ -66,6 +75,23 @@ inline HICON appIcon(int side){
 struct Settings {
     int pet=Ink,size=68,rate=0,mode=1,rest=12,iris=0,hotkey=1,response=1,maxSpeed=autoFollow;
     bool outline=true,shadow=true,sound=true,shake=true,volume=true,avoidText=true,keyFx=true,roll=true;
+    bool precision=false,fadeText=true,sleepLook=true;
+    static constexpr int allShortcuts=(1<<shortcuts.size())-1;
+    int disabledKeys=0;
+    MarkerStyle dot{},paw{};
+    MarkerStyle marker(int which)const{return which==2?paw:dot;}
+    int pointerMode()const{return precision?0:mode;}
+    bool reactions()const{return keyFx&&!precision&&disabledKeys!=allShortcuts;}
+    bool allows(Shortcut key)const{
+        for(unsigned i=0;i<shortcuts.size();++i)
+            if(shortcuts[i].action==key)return !(disabledKeys&(1<<i));
+        return false;
+    }
+    static Settings firstUse(){
+        Settings cfg;
+        cfg.pet=XiaoHei;
+        return cfg;
+    }
     int actualSpeed()const{return rnd(size*RunningGait::pace(maxSpeed,float(size)));}
     void adjustSpeed(int sign){
         int maximum=rnd(size*RunningGait::topPace);
@@ -101,6 +127,15 @@ struct Settings {
         avoidText=get(L"AvoidText",avoidText)!=0;
         keyFx=get(L"Shortcuts",keyFx)!=0;
         roll=get(L"Roll",1)!=0;
+        precision=get(L"Precision",0)!=0;
+        fadeText=get(L"FadeText",1)!=0;sleepLook=get(L"SleepLook",1)!=0;
+        disabledKeys=get(L"DisabledKeys",0)&allShortcuts;
+        auto readStyle=[&](const wchar_t* sizeName,const wchar_t* colorName){
+            int size=get(sizeName,1),color=get(colorName,0);
+            return MarkerStyle{size>=0&&size<int(std::size(markerSizes))?size:1,
+                               color>=0&&color<int(std::size(markerColors))?color:0};
+        };
+        dot=readStyle(L"DotSize",L"DotColor");paw=readStyle(L"PawSize",L"PawColor");
         response=std::clamp(get(L"Response",response),0,int(std::size(responseNames))-1);
     }
     bool save(const std::wstring& path=file(true))const{
@@ -108,8 +143,10 @@ struct Settings {
         char data[720];
         int n=std::snprintf(data,sizeof(data),
             "[InkPaw]\r\nPet=%d\r\nSize=%d\r\nRate=%d\r\nMarker=%d\r\nSleep=%d\r\nEyes=%d\r\n"
-            "Outline=%d\r\nShadow=%d\r\nSound=%d\r\nShake=%d\r\nVolume=%d\r\nHotkey=%d\r\nAvoidText=%d\r\nResponse=%d\r\nShortcuts=%d\r\nMaxSpeed=%d\r\nRoll=%d\r\n",
-            pet,size,rate,mode,rest,iris,int(outline),int(shadow),int(sound),int(shake),int(volume),hotkey,int(avoidText),response,int(keyFx),maxSpeed,int(roll));
+            "Outline=%d\r\nShadow=%d\r\nSound=%d\r\nShake=%d\r\nVolume=%d\r\nHotkey=%d\r\nAvoidText=%d\r\nResponse=%d\r\nShortcuts=%d\r\nMaxSpeed=%d\r\nRoll=%d\r\n"
+            "Precision=%d\r\nFadeText=%d\r\nSleepLook=%d\r\nDisabledKeys=%d\r\nDotSize=%d\r\nDotColor=%d\r\nPawSize=%d\r\nPawColor=%d\r\n",
+            pet,size,rate,mode,rest,iris,int(outline),int(shadow),int(sound),int(shake),int(volume),hotkey,int(avoidText),response,int(keyFx),maxSpeed,int(roll),
+            int(precision),int(fadeText),int(sleepLook),disabledKeys,dot.size,dot.color,paw.size,paw.color);
         std::wstring tmp=path+L".new";
         HANDLE f=CreateFileW(tmp.c_str(),GENERIC_WRITE,0,nullptr,CREATE_ALWAYS,FILE_ATTRIBUTE_NORMAL,nullptr);
         if(f==INVALID_HANDLE_VALUE)return false;
@@ -185,10 +222,10 @@ struct Layer {
             LAYER_CLASS,L"",WS_POPUP,0,0,1,1,nullptr,nullptr,module(),nullptr);
         return window!=nullptr;
     }
-    bool present(POINT pos){
+    bool present(POINT pos,BYTE opacity=255){
         if(!window||!frame.dc)return false;
         SIZE s={frame.width,frame.height};POINT zero{};
-        BLENDFUNCTION blend{AC_SRC_OVER,0,255,AC_SRC_ALPHA};
+        BLENDFUNCTION blend{AC_SRC_OVER,0,opacity,AC_SRC_ALPHA};
         if(!UpdateLayeredWindow(window,nullptr,&pos,&s,frame.dc,&zero,0,&blend,ULW_ALPHA))return false;
         if(!visible){
             visible=SetWindowPos(window,HWND_TOPMOST,0,0,0,0,SWP_NOSIZE|SWP_NOMOVE|SWP_NOACTIVATE|SWP_SHOWWINDOW)!=FALSE;

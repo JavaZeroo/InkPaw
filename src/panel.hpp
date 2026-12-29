@@ -72,7 +72,9 @@ struct Panel {
     enum Id { No=0,Prev=1,Play,Next,Timeline,Tab1=10,Tab2,Tab3,Tab4,Tab5,
               Pet1=20,Size=30,Mode1=32,Outline=40,Shadow,Eyes1=43,
               Clip1=50,Dir1=70,Slow1=80,Bones=84,Rate1=90,Rest1=100,Feel1=106,
-              Sounds=110,ShakeIt,VolumeIt,Reset,Pause,Exit,Hide,AvoidText,RollIt,Key1=120,Field=130,Play1=140,KeyFx=159,Shortcut1=160,Speed1=172,Slower=176,Faster };
+              Sounds=110,ShakeIt,VolumeIt,Reset,Pause,Exit,Hide,AvoidText,RollIt,Key1=120,Field=130,Play1=140,KeyFx=159,Shortcut1=160,Speed1=172,Slower=176,Faster,
+              FadeText=180,SleepEyes,MarkerEdit,MarkerDone,EditDot,EditPaw,MarkerReset,
+              Work1=190,MarkSize1=195,MarkColor1=200,KeyToggle1=210 };
     struct Hit {int id;Box box;};
     static constexpr int tracks[]={Idle,Walk,Run,Sit,Loading,Lie,Sleep,Wake,Left,Right,Both,Dizzy,Purr,Stretch,Call,Roll};
     std::vector<Hit> hits;
@@ -85,7 +87,8 @@ struct Panel {
     Artist mini,iconArtist;
     float dpi=1,angle=-pi*.25f,speed=1,seconds=0;
     Clip clip=Walk;
-    int selectedKey=0;
+    int selectedKey=0,editingMarker=0;
+    bool presenting=false;
     float keySeconds=0;
     bool keyPage()const{return tab==4;}
     float& playhead(){return keyPage()?keySeconds:seconds;}
@@ -166,7 +169,8 @@ struct Panel {
         a.label(L"墨爪",{22,17,65,38},24,graphite,true);
         a.label(L"InkPaw",{80,23,100,29},15,0x765833,true);
         a.disk(205,37,4.12f,paused?0x9b8e7b:0x2c9261);
-        a.label(paused?L"已暂停":L"运行中",{213,23,68,28},13,0x5a4933);
+        a.label(presenting?L"演示中":paused?L"已暂停":config.precision?L"精细操作":L"运行中",
+                {213,23,69,28},13,0x5a4933);
         for(int i=0;i<12;i++)for(int j=0;j<10;j++){
             float x=21.f+i*22.f,y=81.f+j*22.f;
             if((x-142)*(x-142)+(y-204)*(y-204)>126*126)continue;
@@ -203,17 +207,64 @@ struct Panel {
                 a.line(x+6.4f*i,y-6.6f,x+6.4f*i,y+6.6f,graphite,2.2f);
             }
         }
-        if(hotkeyFailed)
-            a.label(L"快捷键已占用，可在偏好设置中切换",{10,480,264,33},13,0x845427,false,1);
-        else if(!config.hotkey)
-            a.label(L"单击托盘图标打开设置",{10,480,264,33},13,0x6d542c,false,1);
-        else{
-            a.fill({24,483,143,27},0xfff7e4,7);
-            a.label(keyNames[config.hotkey],{24,483,143,27},13,0x584322,true,1);
-            a.label(L"暂停 / 继续",{178,482,98,29},13,0x624e2d);
+        const int current=presenting?2:config.precision?1:0;
+        for(int i=0;i<3;++i){
+            const float x[]={20,91,200},width[]={64,102,64};
+            Box r{x[i],466,width[i],31};
+            link(Work1+i,r);
+            bool chosen=current==i;
+            a.fill(r,chosen?graphite:hover==Work1+i?0xffdb8f:0xfff7e5,9);
+            a.label(workNames[i],r,13,chosen?paper:graphite,chosen,1);
         }
+        wchar_t tip[96]{};
+        if(hotkeyFailed)wcscpy(tip,L"快捷键已占用，可在偏好设置中切换");
+        else if(hover==Work1+1)wcscpy(tip,L"使用系统指针，静音，减少动作干扰");
+        else if(hover==Work1+2)wcscpy(tip,L"暂时收起宠物，保留系统指针");
+        else if(hover==Work1)wcscpy(tip,L"恢复你选择的指针和动作");
+        else if(!config.hotkey)wcscpy(tip,L"右键托盘图标也可切换模式");
+        else swprintf(tip,std::size(tip),L"%ls    %ls",keyNames[config.hotkey],presenting?L"结束演示":L"暂停 / 继续");
+        a.label(tip,{8,500,268,29},12,0x72562f,false,1);
+    }
+    void markerPanel(Painter& a,const Settings& config){
+        const MarkerStyle look=config.marker(editingMarker);
+        button(a,MarkerDone,{310,78,88,32},L"‹  外观",false,14);
+        button(a,EditDot,{528,78,98,32},L"圆点",editingMarker==1);
+        button(a,EditPaw,{637,78,98,32},L"爪印",editingMarker==2);
+        for(int i=0;i<2;++i){
+            Box card{310.f+218.f*i,129,207,127};
+            a.fill(card,i?0x26252b:0xf0ede7,14);
+            for(int j=0;j<2;++j){
+                bool pressed=j!=0;
+                float x=card.x+(j?150.f:57.f);
+                float factor=dpi*2.4f;
+                int n=Marker::diameter(factor,look);
+                if(mark.resize(n,n)){
+                    Marker::raster(markerCanvas,mark.pixels,n,factor,editingMarker,pressed,255,0,look);
+                    float side=n/dpi;
+                    a.picture(mark,{x-side/2,card.y+55-side/2,side,side});
+                }
+                a.label(j?L"按下":L"平时",{x-43,card.y+85,86,31},13,i?0xefeae2:quiet,false,1);
+            }
+        }
+        a.label(L"放大预览 · 调整样式不会改变点击位置",{310,262,427,24},13,quiet,false,1);
+        a.label(L"标记大小",{310,304,100,32},14,graphite,true);
+        const wchar_t* sizesText[]={L"小",L"标准",L"大"};
+        for(int i=0;i<int(std::size(markerSizes));++i)
+            button(a,MarkSize1+i,{417.f+109.f*i,304,99,32},sizesText[i],look.size==i);
+        a.label(L"标记颜色",{310,352,100,35},14,graphite,true);
+        for(int i=0;i<int(std::size(markerColors));++i){
+            float x=439+67.f*i;
+            link(MarkColor1+i,{x-22,350,44,40});
+            if(look.color==i)a.ring(x,370,16.5f,graphite,1.8f);
+            a.disk(x,370,12.5f,markerColors[i]);
+            if(hover==MarkColor1+i)a.disk(x,370,3,graphite);
+        }
+        line(a,405);
+        a.label(L"圆点和爪印各自保存，切换指针请回到外观。",{310,422,310,29},12,quiet);
+        button(a,MarkerReset,{625,421,110,31},L"恢复此样式",false,13);
     }
     void appearance(Painter& a,const Settings& config){
+        if(editingMarker){markerPanel(a,config);return;}
         for(int item=0;item<PetCount;++item){
             Pet i=petOrder[item];
             bool cat=isCat(i);
@@ -251,11 +302,15 @@ struct Panel {
         a.label(L"指针",{309,319,74,36},14);
         for(int i=0;i<pointerModes;i++)
             button(a,Mode1+i,{383.f+90.6f*i,320,82,34},modes[i],i==config.mode,14);
-        if(pointerFailed&&config.mode)
-            a.label(L"当前环境不支持隐藏指针，已保留系统箭头。",{309,357,429,19},12,0x9b521b);
-        else a.label(config.mode==3?L"追赶或点击时显示圆点，选字时保留系统指针。":
-                     config.mode?L"编辑文字或缩放窗口时，自动显示系统指针。":
-                     L"保留 Windows 指针，宠物在旁边跟随。",{381,358,365,21},12,quiet);
+        const wchar_t* hint=presenting?L"演示期间已收起宠物和指针标记。":
+                config.precision?L"精细操作使用系统指针，切回日常后生效。":
+                pointerFailed&&config.mode?L"无法隐藏指针，已保留系统箭头。":
+                config.mode==3?L"追赶或点击时显示圆点，选字时保留系统指针。":
+                config.mode?L"编辑文字或缩放窗口时，自动显示系统指针。":
+                            L"保留 Windows 指针，宠物在旁边跟随。";
+        a.label(hint,{309,356,312,25},12,pointerFailed&&config.mode?0x9b521b:quiet);
+        link(MarkerEdit,{625,355,110,28});
+        a.label(L"指针样式  ›",{624,355,111,28},13,hover==MarkerEdit?graphite:0x88580a,true,2);
         toggle(a,Outline,{309,386,184,32},L"白色描边",config.outline);
         toggle(a,Shadow,{544,386,190,32},L"地面投影",config.shadow);
         if(config.pet==Ink){
@@ -303,22 +358,32 @@ struct Panel {
         a.label(L"可拖动左侧进度条逐帧查看。速度仅影响预览。",{420,410,317,35},13,quiet,false,1);
     }
     void shortcutPanel(Painter& a,const Settings& config){
-        toggle(a,KeyFx,{309,74,425,32},L"在桌面显示快捷键动画",config.keyFx);
-        a.label(L"点选只预览动作。重做也支持 Ctrl + Shift + Z。",{309,108,428,28},13,quiet);
+        toggle(a,KeyFx,{309,74,200,32},L"桌面快捷键动画",config.keyFx);
+        toggle(a,SleepEyes,{548,74,186,32},L"熟睡时睁眼回应",config.sleepLook);
+        a.label(presenting?L"演示期间桌面动画已暂停，仍可点选预览。":
+                config.precision?L"精细操作已隐藏桌面动画，仍可点选预览。":
+                L"点选预览，右边开关单独控制。重做也支持 Ctrl + Shift + Z。",{309,108,428,28},13,quiet);
         for(unsigned i=0;i<shortcuts.size();++i){
             const auto& item=shortcuts[i];
             Box tile{310.f+(i%2)*218.f,144.f+(i/2)*56.f,206,47};
             int id=Shortcut1+int(i);
-            link(id,tile);
+            link(id,{tile.x,tile.y,tile.w-47,tile.h});
             bool selected=selectedKey==int(i);
             Color fill=selected?0xffedc6:hover==id?0xf0eee9:0xf6f5f2;
             a.fill(tile,down==id?0xffdf98:fill,11,selected?0xf4ae31:0,1.5f);
-            a.label(item.name,{tile.x+16,tile.y,59,tile.h},15,graphite,selected);
-            Box cap{tile.x+89,tile.y+9,103,29};
+            a.label(item.name,{tile.x+10,tile.y,46,tile.h},14,graphite,selected);
+            Box cap{tile.x+56,tile.y+9,98,29};
             a.fill(cap,0xffffff,6,selected?0xe4c177:0xdedbd4,.95f);
             a.label(item.label,cap,13,selected?0x774b0d:0x59544b,true,1);
+            int enable=KeyToggle1+int(i);
+            link(enable,{tile.x+159,tile.y,47,tile.h});
+            bool on=config.allows(item.action);
+            float x=tile.x+166,y=tile.cy();
+            a.fill({x,y-8,31,16},on?(hover==enable?0xbe7615:0xe39b21):(hover==enable?0x999993:0xc3c2bf),8);
+            a.disk(x+(on?23:8),y,6,0xffffff);
         }
-        a.label(L"桌面上复制后马上粘贴，小猫会把刚才那张纸贴下去。",{310,365,425,24},13,quiet);
+        a.label(config.sleepLook?L"点「查找」，预览小猫睡着时抬头看一眼放大镜。":
+                L"复制后马上粘贴，小猫会把刚才那张纸贴下去。",{310,365,425,24},13,quiet);
         a.label(L"只识别这些组合键，不读取剪贴板或保存输入内容。",{310,388,425,25},13,quiet);
         a.label(L"预览速度",{310,420,92,33},14,graphite);
         const wchar_t* speeds[]={L"0.25×",L"0.5×",L"1×"};
@@ -350,8 +415,9 @@ struct Panel {
         static_assert(std::size(sleepNames)==std::size(sleeps));
         for(int i=0;i<int(std::size(sleeps));i++)
             button(a,Rest1+i,{311+72.f*i,228,65,29},sleepNames[i],sleeps[i]==config.rest,13);
-        toggle(a,AvoidText,{309,261,425,30},L"编辑时让开文字，离开输入区后跟随",config.avoidText);
-        toggle(a,Sounds,{309,291,425,30},L"宠物音效",config.sound);
+        toggle(a,AvoidText,{309,261,200,30},L"编辑时让开文字",config.avoidText);
+        toggle(a,FadeText,{548,261,186,30},L"让开时先变淡",config.fadeText);
+        toggle(a,Sounds,{309,291,425,30},config.precision?L"宠物音效（精细操作时静音）":L"宠物音效",config.sound);
         toggle(a,VolumeIt,{309,321,425,30},volumeFailed&&config.volume?L"调音量时回应（未检测到输出设备）":L"调节系统音量时回应",config.volume);
         toggle(a,ShakeIt,{309,351,230,30},L"轻摇冒爱心，重摇摔倒",config.shake);
         toggle(a,RollIt,{565,351,169,30},L"滚动时翻身",config.roll);
@@ -361,7 +427,7 @@ struct Panel {
         button(a,Key1+2,{582,384,153,31},keyNames[2],config.hotkey==2,13);
         link(Reset,{306,422,108,33});a.label(L"恢复默认设置",{308,422,135,32},13,hover==Reset?graphite:0x82612c);
         if(hotkeyFailed)a.label(L"组合键已占用，请换一组或用托盘菜单暂停。",{420,422,317,32},12,0x995421,false,2);
-        else a.label(L"InkPaw  1.13.0",{564,422,173,32},12,quiet,false,2);
+        else a.label(L"InkPaw  1.14.0",{564,422,173,32},12,quiet,false,2);
     }
     void playgroundBase(Painter& a,const Settings& config,bool paused){
         a.label(L"墨爪",{22,13,65,38},23,graphite,true);
@@ -437,9 +503,10 @@ struct Panel {
         if(pg.popup)drawPet();
         if(pg.over){
             if(pg.fileHover){Painter a(buffer.dc,dpi);a.fill({673,155,79,1.5f},0x916731);}
-            int n=2*std::max(8,rnd(dpi*13))+1;
+            MarkerStyle look=config.marker(cue.mode);
+            int n=Marker::diameter(dpi,look);
             if((cue.mode||cue.pulse>0)&&mark.resize(n,n)){
-                Marker::raster(markerCanvas,mark.pixels,n,dpi,cue.mode,cue.down,rnd(cue.alpha*255),cue.pulse);
+                Marker::raster(markerCanvas,mark.pixels,n,dpi,cue.mode,cue.down,rnd(cue.alpha*255),cue.pulse,look);
                 GdiAlphaBlend(buffer.dc,rnd(pg.mouse.x*dpi)-n/2,rnd(pg.mouse.y*dpi)-n/2,n,n,mark.dc,0,0,n,n,blend);
             }
         }
@@ -479,7 +546,7 @@ struct Panel {
         link(Exit,{307,480,89,40});
         a.label(L"退出程序",{308,480,90,40},14,hover==Exit?0xad472a:quiet);
         if(saveFailed)a.label(L"未能保存设置",{399,480,106,40},12,0xac4221);
-        button(a,Pause,{501,481,103,39},paused?L"继续跟随":L"暂停跟随");
+        button(a,Pause,{501,481,103,39},presenting?L"结束演示":paused?L"继续跟随":L"暂停跟随");
         link(Hide,{616,481,119,39});
         a.fill({616,481,119,39},hover==Hide?0x47423c:graphite,10);
         a.label(L"收起到托盘",{616,481,119,39},14,0xffffff,true,1);
@@ -527,7 +594,9 @@ struct Panel {
                    buffer.dc,invalid.left,invalid.top,SRCCOPY);
             return;
         }
-        Pose pose=keyPage()?previewShortcut(shortcuts[selectedKey].action,keySeconds):sample(clip,seconds,angle);
+        Shortcut key=shortcuts[selectedKey].action;
+        Pose pose=keyPage()?previewShortcut(key,keySeconds,-1.06f,cfg.sleepLook&&key==Shortcut::Find)
+                           :sample(clip,seconds,angle);
         if(!keyPage()&&clip==Run)Gallop::preview(pose,Pet(cfg.pet),RunningGait::pace(cfg.maxSpeed,float(cfg.size)));
         float size=(keyPage()?135.f:clip==Call?116.f:clip==Run&&cfg.pet==Doxie?121.f:
                     isCat(cfg.pet)&&(clip==Left||clip==Right||clip==Both)?126.f:136.f)*dpi;

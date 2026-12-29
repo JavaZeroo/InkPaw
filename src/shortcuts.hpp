@@ -67,7 +67,11 @@ struct ShortcutPlayer {
     static constexpr float carry=2.8f,repeat=.45f;
     static constexpr float loop=1.22f;
     static constexpr int frames=60;
-    double begin=-100;
+    double begin=-100,holdUntil=-100,holdAge=0;
+    double age(double t)const{
+        if(t<begin)return t-begin;
+        return std::min(t-begin,holdAge+std::max(0.,t-holdUntil));
+    }
     Shortcut action=Shortcut::None;
     KeyCue outgoing{};
     PaperCue handoff{};
@@ -83,14 +87,14 @@ struct ShortcutPlayer {
         return {cmd,u,direction,smooth(u/.13f)*smooth((1-u)/.26f)};
     }
     bool active(double t)const{
-        return action!=Shortcut::None&&t>=begin&&t-begin<(action==Shortcut::Copy?carry:quick?repeat:duration);
+        return action!=Shortcut::None&&t>=begin&&age(t)<(action==Shortcut::Copy?carry:quick?repeat:duration);
     }
     bool animating(double t)const{
         return active(t)&&(action!=Shortcut::Copy||t-begin<duration||t-begin>carry-.24f);
     }
     KeyFrame frame(double t)const{
         if(!active(t))return {};
-        float age=float(t-begin);
+        float age=float(this->age(t));
         float elapsed=quick?age*(duration/repeat):age;
         KeyFrame result{sample(action,elapsed,side),outgoing};
         float fade=1-smooth(elapsed/(duration*.13f));
@@ -107,8 +111,15 @@ struct ShortcutPlayer {
         }
         return result;
     }
-    void play(Shortcut cmd,double t,float direction){
+    void play(Shortcut cmd,double t,float direction,bool asleep=false){
         if(cmd==Shortcut::None)return;
+        // Repeated Find during a sleeping glance holds the magnifier at
+        // its current phase rather than reopening the eyes on every press.
+        if(asleep&&cmd==Shortcut::Find&&cmd==action&&active(t)&&age(t)<.47){
+            holdAge=std::max(.26,age(t));
+            holdUntil=t+.26;
+            return;
+        }
         // Fade out the visible gesture rather than queueing a long series
         // of animations when the user copies and pastes in quick succession.
         KeyFrame prior=frame(t);
@@ -120,7 +131,7 @@ struct ShortcutPlayer {
         handoff=link?prior.current.paper:PaperCue{};
         if(link&&outgoing.action==Shortcut::Copy)outgoing.paper.opacity=0;
         if(!link&&!quick)side=direction<-.16f?-1.f:1.f;
-        begin=t;action=cmd;
+        begin=holdUntil=t;holdAge=0;action=cmd;
     }
 };
 } // namespace ink

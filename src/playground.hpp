@@ -147,7 +147,8 @@ struct Playground {
         float dt=float(std::clamp(t-last,.0,.09));last=t;
         rollYarn(dt,t);
         float shrink=zoom.advance(t,popup&&over&&inMenu(mouse),96);
-        engine.allowShake=config.shake;engine.allowRoll=config.roll;engine.precise=config.mode==3||zoom.inside;
+        engine.allowShake=config.shake&&!config.precision;engine.allowRoll=config.roll&&!config.precision;
+        engine.precise=config.precision||config.mode==3||zoom.inside;
         engine.rest=2.f;engine.response=config.response;
         pose=follow.sample(engine,t,mouse,1,loading,track?96*shrink:size,config.maxSpeed);
         V to{382,220};
@@ -203,7 +204,7 @@ struct Playground {
             to=follow.next(t,holding?yarnGrip(yarn,pose.yaw):mouse,pose,region,desired,Pet(config.pet),false);
             if(popup&&zoom.inside){
                 // Keep even the previous menu row clear of the pet.
-                to.x=mix(to.x,696,zoom.weight);
+                to.x=mix(to.x,696,zoom.weight());
             }
         }
         bool cat=isCat(config.pet);
@@ -216,7 +217,8 @@ struct Playground {
         pose.maxPace=RunningGait::pace(config.maxSpeed,size);
         Pet kind=Pet(config.pet);
         position=follow.finish(t,to,mouse,pose,region,size,kind,track,track&&!holding);
-        cue.update(t,config.mode,engine,mouse,follow.pursuit.tip,size);
+        cue.update(t,config.pointerMode(),engine,mouse,follow.pursuit.tip,size);
+        if(config.precision)cue.pulse=0;
         if(!track&&pose.gripping){
             Rig grip(pose,kind);V hands{};
             for(const auto& leg:grip.feet)if(leg.front)hands=hands+grip.screen(leg.pad)*.5f;

@@ -60,7 +60,7 @@ struct Effects {
     void sleep(){
         for(int i=0;i<3;i++){
             float q=fract(p.time/1.8f+i/3.f);
-            float dozing=r.cat?sm(.63f,.995f,p.sleep):p.sleep;
+            float dozing=r.cat?sm(.63f,.995f,p.eyeSleep()):p.eyeSleep();
             float alpha=gate(0,.16f,.71f,1,q)*dozing;
             // A tiny idle eye movement must not send the Zs across the head.
             float e=r.s>.015f?-1.f:1.f;

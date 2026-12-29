@@ -63,7 +63,9 @@ struct KeyPose {
         float w=(1-p.ball)*(1-p.fall)*(1-.85f*p.drag)*(1-.65f*p.step);
         add(p.keys.previous,w);add(p.keys.current,w);
         float free=(1-p.down)*(1-p.stretch)*(1-p.drag)*(1-sm(0,.4f,p.step));
-        if(p.left||p.right)free=0;
+        // A tap owns the wrists through its landing. Fade the prop's
+        // reach on either side of it instead of switching at clip expiry.
+        free*=1-sm(0,.92f,std::max({p.paw,p.lift,p.reach}));
         reach*=free;press*=free;spread*=free;
         rise*=1-.64f*p.sleep;cant*=1-.62f*p.sleep;
     }

@@ -220,7 +220,7 @@ struct Animal {
     void eyes(){
         if(r.fc<-.48f)return;
         float morph=sm(-.54f,-.14f,r.fc);
-        float shut=std::max({p.sleep,p.yawn,p.blink,p.purr,r.key.shut,sm(.5f,.79f,p.meow)});
+        float shut=std::max({p.eyeSleep(),p.yawn,p.blink,p.purr,r.key.shut,sm(.5f,.79f,p.meow)});
         // As the shoulders pass in front of the muzzle, the face
         // disappears into the roll and peeks out on the far side.
         float hide=r.cat?1-sm(-.19f,.32f,std::cos(std::abs(p.roll)-.58f)):

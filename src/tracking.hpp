@@ -99,8 +99,9 @@ inline bool exclusivePointer(POINT pt){
 // just the window class (no menu text). Custom-drawn menus are left alone.
 struct MenuZoom {
     double pollAt=0,prior=-1,exitAfter=-1;
-    float weight=0;
+    BodyScale::Spring scale;
     bool inside=false;
+    float weight()const{return sat(2*(1-scale.value));}
     static bool isMenuClass(const wchar_t* name){
         return !wcscmp(name,L"#32768")||!_wcsicmp(name,L"ComboLBox");
     }
@@ -109,25 +110,29 @@ struct MenuZoom {
         wchar_t name[64]{};
         return w&&GetClassNameW(w,name,int(std::size(name)))>0&&isMenuClass(name);
     }
-    float advance(double t,bool over,float logicalSize){
+    float advance(double t,bool over,float logicalSize,bool parked=false){
         float dt=prior<0?.008f:std::clamp(float(t-prior),0.f,.10f);
         prior=t;
         if(over)exitAfter=t+.077;
         inside=over||t<exitAfter;
-        float target=inside?1.f:0.f;
-        weight=mix(weight,target,ease(dt,inside?.046f:.071f));
-        if(std::abs(weight-target)<.002f)weight=target;
-        return mix(1.f,std::clamp(28.f/logicalSize,.50f,1.f),weight);
+        // Resuming after a missed paint must not shrink the skeleton by
+        // half while its planted feet still occupy the old footprint.
+        // Keep the same per-frame limit as a monitor transition.
+        // A parked pet already cleared the editor. Animate the actual
+        // scale so a hidden menu transition cannot surface on recall.
+        scale.target=inside&&!parked?.5f:1.f;
+        scale.advance(std::min(.035f,dt*(scale.target<1?2.2f:1.6f)));
+        return mix(1.f,std::clamp(28.f/logicalSize,.50f,1.f),weight());
     }
     bool hit=false;
-    float sample(double t,POINT pos,float logicalSize){
+    float sample(double t,POINT pos,float logicalSize,bool parked){
         if(t>=pollAt){
             hit=overPopup(pos);
             pollAt=t+.042;
         }
-        return advance(t,hit,logicalSize);
+        return advance(t,hit,logicalSize,parked);
     }
-    bool moving()const{return weight>0&&weight<1;}
+    bool moving()const{return scale.moving();}
 };
 
 struct CursorTrack {

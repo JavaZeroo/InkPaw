@@ -90,6 +90,9 @@ struct HaulSteps {
                 sole.lift=std::max(mix(sole.lift,rise,weight),blend*shift*2.2f*legScale(kind)*airborne);
                 if(weight==1)sole.planted=rise==0;
             }
+            // Once both rear feet are on this clock, a hip sway must not
+            // ask the foot just landing to take another corrective step.
+            p.ground.carefulPull=weight>=.999f;
             // A soft shoulder sway accompanies actual push-off only.
             p.pull=mix(p.pull,sm(.009f,.66f,speed)*p.drag,weight);
         }
@@ -179,6 +182,49 @@ struct GroundContacts {
         bool holding=leg.front&&r.p.drag>.01f;
         return stroke||holding||r.tuck>.001f||r.fall>.001f;
     }
+    // The gait can change while a paw is airborne. Reconcile the last
+    // visible pad with its next proposal in the screen plane. Existing
+    // supports, deliberate taps and an attached grip have priority.
+    struct LastPad {V point{};float z=0;};
+    std::array<LastPad,4> shown{};
+    bool known=false;
+    void land(const Rig& rig,V center,float k,float dt,unsigned prior,Pose& p){
+        for(const auto& leg:rig.feet){
+            int i=(leg.front?0:2)+int(leg.side<0);
+            auto& out=p.ground.contact[i];
+            LastPad& last=shown[i];
+            V pos=center+(rig.screen(leg.pad)+out.shift+rot({0,-.948f*out.rise},p.roll))*k;
+            float z=leg.pad.z+out.rise;
+            V delta=(last.point-pos)/k;
+            float limit=.4f+(leg.front?1640.f:1390.f)*dt;
+            float d2=delta.dot(delta);
+            bool fixed=(out.support&&(prior&(1u<<i)))||
+                (leg.front&&((leg.swat&&p.reach>.70f)||(p.gripping&&p.drag>.88f)));
+            if(known&&!fixed&&d2>limit*limit){
+                float keep=1-limit/std::sqrt(d2);
+                float rise=0;
+                if(!out.support&&z>3.42f+touchTolerance)
+                    rise=std::max(3.42f+touchTolerance-z,(last.z-z)*keep);
+                V offset=delta*keep;
+                V shift=out.shift+offset-rot({0,-.948f*rise},p.roll);
+                V v=rot(shift,-p.roll);
+                float f=leg.pad.f-leg.root.f+v.x*rig.s+v.y*rig.c/.337f;
+                float s=leg.pad.s-leg.root.s+v.x*rig.c-v.y*rig.s/.337f;
+                float fold=Leg::flexion(f,s,reachSquared(rig,leg,out.shift));
+                if(fold>0)shift=shift-rot(V{f*rig.s+s*rig.c,.337f*(f*rig.c-s*rig.s)}*fold,p.roll);
+                pos=pos+(shift-out.shift+rot({0,-.948f*rise},p.roll))*k;
+                out.shift=shift;out.rise+=rise;z+=rise;
+                if(out.support){
+                    // This is the first frame of a new landing. Commit
+                    // once, before the next frame reads this anchor.
+                    toes[i].anchor=pos;
+                    toes[i].correction=shift;
+                }
+            }
+            last={pos,z};
+        }
+        known=true;
+    }
     void solve(float dt,V center,float k,Pet kind,Pose& p){
         Rig rig(p,kind);
         scoopTravel=rig.scoopTravel;
@@ -211,7 +257,7 @@ struct GroundContacts {
                 // Leave a slow settled grip to CarefulPull's alternating
                 // clock. During pickup or release the pull weight alone
                 // understates how fast the body is still moving.
-                bool careful=p.drag>=.965f&&p.pull<=.22f;
+                bool careful=p.drag>=.965f&&(p.ground.carefulPull||p.pull<=.22f);
                 bool collect=!leg.front&&p.drag>.01f&&p.ground.hauling&&!careful&&
                              reachSquared(rig,leg,diff)>22.f*22.f;
                 if(!collect&&strain<=(brace?6.8f:3.25f)){
@@ -271,6 +317,7 @@ struct GroundContacts {
         if(!loaded&&rig.air<=.001f&&p.sit<.09f&&p.down<.01f&&p.ball<.001f&&
            p.fall<.001f&&p.purr<.001f&&p.spin==0&&(p.ground.flight<.999f||p.run<=.15f))
             transfer(rig,center,k,p,prior);
+        land(rig,center,k,dt,prior,p);
     }
     void transfer(const Rig& rig,V center,float k,Pose& p,unsigned prior){
         int best=-1;float cost=1e6f;

@@ -133,7 +133,7 @@ struct XiaoFace {
         float hide=(1-sm(-.19f,.32f,std::cos(std::abs(p.roll)-.58f)))*r.tuck;
         float show=(1-hide)*sm(-.49f,-.34f,r.fc);
         if(show<=.001f)return;
-        float closed=std::max({p.sleep,p.yawn,p.blink,p.purr,r.key.shut,sm(.50f,.79f,p.meow)});
+        float closed=std::max({p.eyeSleep(),p.yawn,p.blink,p.purr,r.key.shut,sm(.50f,.79f,p.meow)});
         float lid=sm(.74f,.945f,closed);
         float opening=1-.981f*sm(.015f,.995f,closed);
         float side=std::abs(r.fs),back=sm(0,.48f,-r.fc);

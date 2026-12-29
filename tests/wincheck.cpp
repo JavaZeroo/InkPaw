@@ -13,6 +13,7 @@ using namespace ink;
 #include "slow-pull.hpp"
 #include "transfer.hpp"
 #include "continuity.hpp"
+#include "interaction.hpp"
 static void pump(double seconds){
     double end=now()+seconds;
     while(now()<end){
@@ -412,6 +413,15 @@ static int testStationaryActions(){
     return 0;
 }
 static int systemtest(bool testPointer){
+    CHECK(testTapCadence()==0);
+    CHECK(testTapInterruptions()==0);
+    CHECK(testMixedInput()==0);
+    CHECK(testMenuScale()==0);
+    CHECK(testEditorPopup()==0);
+    CHECK(testReadingLine()==0);
+    CHECK(testTextSilhouette()==0);
+    CHECK(testSleepingShortcuts()==0);
+    CHECK(testWorkModes()==0);
     CHECK(testTranslatedCourse()==0);
     CHECK(testArrivalTap()==0);
     CHECK(testInterruptedStroke()==0);
@@ -456,9 +466,13 @@ static int systemtest(bool testPointer){
     std::printf("Runtime dpi=%.2f  hz=%d\n",monitor.dpi,monitor.hz);
     Settings defaults,want,got;
     wchar_t path[4096]{};GetFullPathNameW(L"build\\test-only-settings.ini",4096,path,nullptr);
+    want.precision=true;want.fadeText=want.sleepLook=false;want.disabledKeys=0x89;
+    want.dot={0,3};want.paw={2,1};
     want.pet=Golden;want.size=104;want.rate=240;want.mode=2;want.rest=0;want.iris=4;
     want.maxSpeed=1200;want.hotkey=0;want.keyFx=want.avoidText=want.sound=want.volume=want.outline=want.shadow=want.shake=want.roll=false;
     CHECK(want.save(path));got.load(path);
+    CHECK(got.precision&&!got.fadeText&&!got.sleepLook&&got.disabledKeys==0x89);
+    CHECK(got.dot.size==0&&got.dot.color==3&&got.paw.size==2&&got.paw.color==1);
     CHECK(got.pet==want.pet&&got.size==want.size&&got.mode==2&&got.rest==0&&got.iris==4&&got.rate==240);
     CHECK(got.maxSpeed==1200&&!got.keyFx&&!got.avoidText&&!got.sound&&!got.volume&&!got.outline&&!got.hotkey&&!got.shadow&&!got.shake&&!got.roll);
     want.maxSpeed=quickFollow;CHECK(want.save(path));got.load(path);CHECK(got.maxSpeed==quickFollow);
@@ -467,7 +481,14 @@ static int systemtest(bool testPointer){
     want.pet=XiaoHei;CHECK(want.save(path));got.load(path);
     CHECK(got.pet==XiaoHei&&got.iris==4&&got.maxSpeed==quickFollow&&got.mode==3&&got.rate==240);
     CHECK(defaults.save(path));got.load(path);CHECK(got.maxSpeed==autoFollow&&got.hotkey==1&&got.response==1&&got.keyFx&&got.sound&&got.roll&&got.mode==defaults.mode&&got.size==68&&got.rest==12);
-    std::puts("PASS: settings round-trip");
+    CHECK(!got.precision&&got.fadeText&&got.sleepLook&&!got.disabledKeys&&got.dot.size==1&&got.dot.color==0);
+    // Load a pre-1.14 file and tolerate bad, hand-edited style values.
+    FILE* legacy=_wfopen(path,L"wb");CHECK(legacy);
+    std::fputs("[InkPaw]\r\nMarker=2\r\nSize=104\r\nPawColor=5000\r\nDotSize=-8\r\n",legacy);std::fclose(legacy);
+    Settings migrated;migrated.load(path);
+    CHECK(!migrated.precision&&migrated.fadeText&&migrated.sleepLook&&migrated.reactions());
+    CHECK(migrated.mode==2&&migrated.size==104&&!migrated.paw.color&&migrated.dot.size==1);
+    std::puts("PASS: settings round-trip and legacy profiles");
     {
         double t=now(),before=app.motion.lastInput;
         float yaw=app.motion.angle;
@@ -510,6 +531,7 @@ static int systemtest(bool testPointer){
         CHECK(WindowFromPoint(current)!=app.mark.layer.window&&WindowFromPoint(current)!=app.pet.window);
     }
     std::puts("PASS: visible, click-through layers");
+    CHECK(testMarkerAppearance(app,{GetSystemMetrics(SM_XVIRTUALSCREEN)-220,0})==0);
     if(testPointer){
         CURSORINFO info{sizeof(info)};CHECK(GetCursorInfo(&info));auto before=info.flags;
         CHECK(app.guard.request(true));
@@ -567,6 +589,14 @@ static int systemtest(bool testPointer){
                     CHECK(!seen[id]);seen[id]=true;++count;
                 }
                 CHECK(count==PetCount);
+                app.doPanel(Panel::MarkerEdit);
+                for(int style:{Panel::EditDot,Panel::EditPaw}){
+                    app.doPanel(style);panel.paint(surface.dc,app.config,false,{0,0,w,h});
+                    for(auto& hit:panel.hits){
+                        CHECK(panel.at({hit.box.cx(),hit.box.cy()})==hit.id);++identities;
+                    }
+                }
+                app.doPanel(Panel::MarkerDone);
                 app.doPanel(Panel::Pet1+XiaoHei);
                 CHECK(app.config.pet==XiaoHei&&panel.clip==Sit&&panel.angle==0);
             }
@@ -675,7 +705,7 @@ static int systemtest(bool testPointer){
     for(int key:{2,0,1,2}){
         app.doPanel(Panel::Key1+key);CHECK(app.config.hotkey==key);
     }
-    app.doPanel(Panel::Reset);CHECK(app.config.pet==Ink&&app.config.rate==0&&app.config.hotkey==1&&app.config.avoidText);
+    app.doPanel(Panel::Reset);CHECK(app.config.pet==XiaoHei&&app.config.rate==0&&app.config.hotkey==1&&app.config.avoidText);
     std::puts("PASS: settings, pause and restore");
     return 0;
 }

@@ -193,8 +193,9 @@ struct Rig {
         skull.z+=p.attention*1.10f;
         skull=mix(skull,{16.7f-10.1f*gripHead,side,14.84f+std::sin(3.3f*t)*.57f+
                          1.25f*p.drag+9.67f*gripHead},stretch);
-        skull=mix(skull,{(cat?15.2f:12.83f)-p.peek+1.17f*profile,1.1f,
-                         (cat?12.7f:10.92f)-1.92f*profile+.34f*breathe+5.23f*p.peek-.94f*p.settle},kneel);
+        const float chin=p.chinLift();
+        skull=mix(skull,{(cat?15.2f:12.83f)-chin+1.17f*profile,1.1f,
+                         (cat?12.7f:10.92f)-1.92f*profile+.34f*breathe+5.23f*chin-.94f*p.settle},kneel);
         skull=mix(skull,{16.6f,0,12.6f+.4f*std::sin(11*t)},fall);
         skull=mix(skull,{cat?8.2f:5.1f,-1,cat?21.12f:18.8f},tuck);
         skull=mix(skull,{3.92f,0,17.5f},fold);
@@ -240,15 +241,16 @@ struct Rig {
         if(p.keys.current.weight>0||p.keys.previous.weight>0){
             key.apply(p);
             skull.z+=key.rise;
+            face+=p.notice*key.focus*.105f*p.keys.current.side;
         }
         fc=std::cos(face);fs=std::sin(face);
         tilt=.036f*std::sin(t*pi)+.041f*sway+.119f*p.bank;
         tilt+=s*(.10f*smack-.194f*up-.39f*p.meow+.163f*stretch-.113f*p.rebound);
-        tilt+=orient*((.062f+.217f*std::abs(c))*kneel*(1-p.peek)+2.28f*fall+.54f*tuck);
+        tilt+=orient*((.062f+.217f*std::abs(c))*kneel*(1-chin)+2.28f*fall+.54f*tuck);
         tilt+=(p.left-p.right)*.069f*p.lift+.119f*counterLean;
         if(cat)tilt+=.072f*s*idle+.072f*std::sin(glance)*nod+
-                     .096f*s*kneel*p.gaze.amount*(1-p.peek);
-        dip=1.12f*smack+.45f*stretch+.84f*kneel-2.04f*p.meow-1.72f*p.yawn-.75f*up-1.32f*p.peek;
+                     .096f*s*kneel*p.gaze.amount*(1-chin);
+        dip=1.12f*smack+.45f*stretch+.84f*kneel-2.04f*p.meow-1.72f*p.yawn-.75f*up-1.32f*chin;
         if(cat)dip-=p.gaze.amount*mix(1.47f+1.37f*s*s,.57f,kneel);
         tilt+=key.cant+.056f*p.ear-.035f*p.attention*s;
         earFlex=key.ears+.47f*nod+.36f*std::sin(pi*t)+.86f*std::sin(cycle-.63f)*walk+1.85f*smack+
@@ -445,8 +447,8 @@ struct Rig {
             l.pad.f-=1.65f*up;
             l.knee.z+=up*4.8f;
         }
-        if(front&&!l.swat){
-            if(p.scoop>0&&(!p.reachSide||side*p.reachSide>0)){
+        if(front){
+            if(!l.swat&&p.scoop>0&&(!p.reachSide||side*p.reachSide>0)){
                 // Extend only a paw already airborne. No new contact.
                 float k=p.scoop*sm(.18f,3.6f,l.pad.z-3.42f+air)*(1-p.drag);
                 scoopTravel=std::max(scoopTravel,k*V{6.35f*s,6.35f*.337f*c-1.47f*.948f}.len());

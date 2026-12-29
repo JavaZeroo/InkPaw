@@ -135,6 +135,73 @@ struct Tap {
     float pair()const{return std::min(left,right);}
 };
 
+// A close double click is two contacts, not a restart in the air. Keep
+// the stroke being drawn and at most two short rebounds. New input can
+// replace a future rebound but cannot build a backlog after the user stops.
+struct TapSequence {
+    struct Frame { Tap pose{}; V target{}; };
+    struct Beat {
+        double begin=-100;
+        Frame from{};
+        V to{};
+        bool quick=false;
+    };
+    std::array<Beat,3> beats{};
+    int count=0;
+    static constexpr float apex=.030f,landing=.061f;
+    float dwell=.034f;
+    static float contact(Clip clip,float rear){
+        return mix(.397f,.375f,rear)*lengths[clip];
+    }
+    Frame frame(double t,Clip clip,float rear)const{
+        if(!count)return {};
+        int i=count-1;
+        while(i>0&&t<beats[i].begin)--i;
+        const Beat& b=beats[i];
+        float age=std::max(0.f,float(t-b.begin));
+        const Tap& start=b.from.pose;
+        Tap pose;
+        if(b.quick&&age<landing){
+            Tap raised=Tap::sample(clip,.24f,rear);
+            raised.lift=std::max(.385f,start.lift);
+            raised.reach=1-raised.lift;
+            pose=age<apex?start.toward(raised,sm(0,apex,age)):
+                 raised.toward(Tap::sample(clip,.397f,rear),sm(apex,landing,age));
+        }else{
+            float u=(b.quick?.397f:0.f)+(age-(b.quick?landing:0.f))/lengths[clip];
+            if(u>=1)return {{},b.to};
+            pose=Tap::sample(clip,u,rear);
+            if(!b.quick&&age<Tap::blendTime&&start.paw>.001f)
+                pose=start.toward(pose,sm(0,Tap::blendTime,age));
+        }
+        pose.hit*=sm(.86f,.995f,pose.reach);
+        // Change the active point only while the wrist is off the surface.
+        float transfer=b.quick?sm(.010f,.048f,age):sm(.002f,Tap::blendTime,age);
+        return {pose,start.paw>.001f?mix(b.from.target,b.to,transfer):b.to};
+    }
+    void start(double t,V target,Frame prior,bool quick=false){
+        count=1;beats[0]={t,prior,target,quick};
+    }
+    void repeat(double t,V at,Clip clip,float rear){
+        int i=0;
+        while(i+1<count&&beats[i+1].begin<=t)++i;
+        if(i){
+            count-=i;
+            for(int j=0;j<count;++j)beats[j]=beats[j+i];
+        }
+        Beat& prev=beats[count-1];
+        // Leave a full display interval on the previous contact, even
+        // on a 30 Hz desktop. Never stretch a stroke to cover a stall.
+        double next=std::max(t,prev.begin+(prev.quick?landing:contact(clip,rear))+dwell);
+        if(count==int(beats.size())||next>t+(prev.quick?.134:.17)){
+            if(prev.begin>t)prev.to=at;
+            return;
+        }
+        Frame base=frame(next,clip,rear);
+        beats[count++]={next,base,at,true};
+    }
+};
+
 struct FootPlan {
     struct Sole {
         V local{}; // projected ground point relative to the rendered body
@@ -150,7 +217,7 @@ struct FootPlan {
     };
     std::array<Constraint,4> contact{};
     std::array<Sole,2> rear{};
-    bool hauling=false;
+    bool hauling=false,carefulPull=false;
     float pounce=0;
     float weight=0,bounce=1,lean=0,tail=0,flight=0,suspension=0,airWeight=1;
 };
@@ -196,6 +263,11 @@ struct Pose : Tap {
     bool bounding=false,gripping=false,chasingGrip=false;
     float maxPace=RunningGait::normalPace;
     float pull=0,pullPhase=0,peek=0,settle=0;
+    // Only the eyes and neck respond. Sleep timing, breathing and all
+    // supports continue to use the unmodified resting posture.
+    float notice=0;
+    float eyeSleep()const{return sleep*(1-.78f*notice);}
+    float chinLift()const{return mix(peek,.76f,notice);}
     V trail{}; // Cursor minus the chase point, in rig units.
     V lead{};float moving=0; // independent ground direction during fast turns
     // The wrist follows the pointer in the plane of the screen. A click
@@ -306,9 +378,31 @@ inline Pose sample(Clip clip,float seconds,float yaw=-.67f){
     return p;
 }
 
-inline Pose previewShortcut(Shortcut key,float seconds,float yaw=-1.06f){
+struct SleepLook {
+    double last=-100;
+    float level=0;
+    static float interest(Shortcut action){return action==Shortcut::Find?1.f:.78f;}
+    bool apply(Pose& p,double t,const ShortcutPlayer& keys,bool enabled){
+        float age=float(keys.age(t));
+        float dt=std::clamp(float(t-last),0.f,.05f);last=t;
+        bool listen=enabled&&keys.active(t)&&age<.60f&&p.sleep>.01f&&p.down>.84f;
+        if(!listen&&!level)return false;
+        float target=listen?interest(keys.action)*(1-sm(.46f,.60f,age)):0.f;
+        if(listen)dt=std::min(dt,age);
+        level=mix(level,target,ease(dt,level<target?.055f:.076f));
+        if(level<.0005f)level=0;
+        p.notice=level*p.sleep*p.down;
+        return level>0;
+    }
+};
+
+inline Pose previewShortcut(Shortcut key,float seconds,float yaw=-1.06f,bool doze=false){
     // A quiet seated loop leaves room to see each individual reaction.
     Pose p=sample(Sit,1.44f+.19f*std::sin(seconds*tau/ShortcutPlayer::loop),yaw);
+    if(doze){
+        p=sample(Sleep,seconds,yaw);
+        p.notice=SleepLook::interest(key)*gate(0,.15f,.46f,.80f,seconds);
+    }
     p.keys.current=ShortcutPlayer::sample(key,seconds,std::sin(yaw)<-.16f?-1.f:1.f);
     return p;
 }
@@ -526,6 +620,9 @@ struct Pursuit {
         float scale=bodySize*dpi;
         float cruise=scale*RunningGait::travelBudget(pace,dt,shoulders,dir)/dt;
         float cap=cruise;
+        // An interrupted impact must release its load before a long
+        // pull can accelerate the shoulders into a new stride.
+        if(grip&&pose.paw>0)cap*=1-sm(.02f,.985f,pose.paw);
         // If every available paw is still loaded, there is no free foot
         // to land ahead of a long frame. Budget a quarter stride for this
         // push-off in the ground plane, including camera foreshortening.
@@ -617,9 +714,10 @@ struct Motion {
     int buttons=0;
     bool queued=false,rollingThrough=false,initialized=false,wantSound=false,isDrag=false,allowShake=true,wasDown=false;
     Clip strike=Left,shakeClip=Purr,forced=Idle,sound=Call;
-    Tap outgoing{};
+    TapSequence taps;
+    TapSequence::Frame visibleTap{},released{};
     double cancelAt=-100;
-    bool repeatTap=false;
+    float pressScale=1;
     Shake gesture;
     void resetAim(V point){
         steer.reset(point,angle);prev=point;vel=gap={};
@@ -659,48 +757,39 @@ struct Motion {
         }
         woken=-100;
     }
-    Tap currentTap(double t)const{
+    TapSequence::Frame tapFrame(double t)const{
+        if(t-cancelAt<Tap::blendTime){
+            Tap pose=released.pose.toward({},sm(0,Tap::blendTime,float(t-cancelAt)));
+            pose.hit*=sm(.86f,.995f,pose.reach);
+            return {pose,released.target};
+        }
         if(clickResponse!=Strike)return {};
-        constexpr float blendTime=Tap::blendTime;
-        if(t-cancelAt<blendTime){
-            Tap releasing=outgoing.toward({},sm(0,blendTime,float(t-cancelAt)));
-            releasing.hit*=sm(.86f,.995f,releasing.reach);
-            return releasing;
+        double sample=t;
+        if(joined>=0){
+            // Catch up during the lift only. A sped-up downswing can
+            // cross a third of the body between two high-refresh frames.
+            double age=t-joined;
+            sample=joined+std::min(age*1.49,age+.235*lengths[strike]*(1-1/1.49));
         }
-        float age=joined>=0?float(t-joined)*1.49f:float(t-clicked);
-        if(age>=lengths[strike])return {};
-        float u=sat(age/lengths[strike]);
-        float rear=rearStrike(std::cos(angle));
-        if(repeatTap){
-            // A rapid sequence uses short rebounds from the last impact.
-            // Replaying the full wind-up would leave the paw hanging in
-            // mid-air for as long as clicks arrive faster than the clip.
-            constexpr float top=.04f,land=.081f;
-            if(age<land){
-                Tap raised=Tap::sample(strike,.24f,rear);
-                raised.lift=std::max(.385f,outgoing.lift);
-                raised.reach=1-raised.lift;
-                Tap next=age<top?outgoing.toward(raised,sm(0,top,age)):
-                        raised.toward(Tap::sample(strike,.397f,rear),sm(top,land,age));
-                next.hit*=sm(.86f,.995f,next.reach);
-                return next;
-            }
-            u=.397f+(age-land)/lengths[strike];
-            if(u>=1)return {};
-        }
-        Tap tap=Tap::sample(strike,u,rear);
-        if(age<blendTime&&outgoing.paw>.001f)
-            tap=outgoing.toward(tap,sm(0,blendTime,age));
-        tap.hit*=sm(.86f,.995f,tap.reach);
-        return tap;
+        return taps.frame(sample,strike,rearStrike(std::cos(angle)));
     }
-    void releaseTap(double t,double lastFrame){
-        // A slow frame can span the entire downswing. Blend from the
-        // strike that was actually visible, never a future impact at the
-        // new drag location. A cancelled arrival can be released only once.
+    void releaseTap(double t){
+        // A stalled frame can span an entire click, or even the second
+        // press. Unwind the last visible pose at its own screen position.
         if(clicked<0)return;
-        outgoing=lastFrame>=clicked?currentTap(lastFrame):Tap{};
-        cancelAt=t;clicked=joined=-100;finishingStep=false;
+        released=visibleTap;cancelAt=t;
+        clicked=joined=-100;taps.count=0;
+        finishingStep=newPress=false;
+    }
+    bool releaseMoved(V at)const{
+        return (at-pressAt).len()>=5.f*pressScale;
+    }
+    void checkDrag(double t,V at){
+        distance=std::max(distance,(at-pressAt).len()/pressScale);
+        if(!isDrag&&distance>=5){
+            releaseTap(t);
+            isDrag=true;
+        }
     }
     void releaseRoll(double t){
         // Preserve the last displayed pose, including when a raw event
@@ -714,26 +803,38 @@ struct Motion {
         }
         rolled=-100;queued=rollingThrough=false;
     }
-    void button(double t,int bit,bool held,V at){
+    void button(double t,int bit,bool held,V at,float dpi=1){
         if(held){
             if(buttons&bit)return;
+            // With a second button, the same input packet can also be
+            // the first evidence of a drag. Hand off the *visible* paw
+            // before replacing the target with a two-paw stroke.
+            if(buttons)checkDrag(t,at);
             if(!buttons){
+                pressScale=dpi;
                 pressAt=hindAnchor=at;distance=hindSpeed=0;isDrag=false;pendingSteps=0;hindMove=-100;
                 if(lastSpin!=0||t-shaken<lengths[shakeClip]||performing(t))interruptSpin();
             }
             buttons|=bit;
             active(t);
             if(!isDrag){
-                outgoing=currentTap(t);cancelAt=-100;
-                finishingStep=withinReach=false;joined=-100;
+                TapSequence::Frame prior=tapFrame(t);
                 Clip next=(buttons&4)||(buttons&3)==3?Both:((buttons&1)?Left:Right);
-                repeatTap=next==strike&&t-clicked<.27&&outgoing.paw>.02f;
+                bool repeat=next==strike&&t-clicked<.27&&prior.pose.paw>.02f;
+                bool close=repeat&&buttons==bit&&joined<0&&taps.count&&
+                           (at-clickedAt).len()<=3.f*dpi+.51f;
+                if(close)taps.repeat(t,at,strike,rearStrike(std::cos(angle)));
+                else taps.start(t,at,prior,repeat&&prior.pose.lift<.55f);
+                cancelAt=joined=-100;finishingStep=withinReach=false;
                 strike=next;
                 clicked=t;clickedAt=at;newPress=true;
             }
             releaseRoll(t);quickWake(t);
             gesture.reset();gentleDue=-100;
         }else{
+            if(!(buttons&bit))return;
+            // Button-up can arrive before we ever saw the drag in update().
+            if(buttons==bit&&!isDrag&&releaseMoved(at))releaseTap(t);
             buttons&=~bit;
             if(!buttons){
                 if(isDrag){clicked=joined=-100;finishingStep=false;holdHeading();}
@@ -805,11 +906,13 @@ struct Motion {
         if(!initialized)start(t,at);
         if(busy&&!wasBusy)holdHeading();
         wasBusy=busy;
-        double lastFrame=t0;
         float dt=std::clamp(float(t-t0),.00001f,.08f);t0=t;
+        taps.dwell=std::clamp(dt*1.04f,.018f,.036f);
         V priorPoint=prev,delta=(at-priorPoint)/scale;prev=at;
         float d=delta.len();
         const float unit=std::max(30.f,petSize);
+        if(taps.count>1&&t<taps.beats[taps.count-1].begin+.10&&
+           (at-clickedAt).len()>=5.f*pressScale)releaseTap(t);
         if(newPress){
             // Immediate feedback comes from the last visible pose, even
             // when press and release both arrive between display frames.
@@ -829,6 +932,11 @@ struct Motion {
                 }
             }
             if(clickResponse==Strike){holdHeading();steer.restartCourse(clickedAt);}
+            else if(visibleTap.pose.paw>0||visibleTap.pose.reach>0||visibleTap.pose.lift>0){
+                // A new, distant click gets its own pointer feedback now.
+                // The old wrist still has to come home from its last pose.
+                released=visibleTap;cancelAt=t;taps.count=0;
+            }
         }else if(finishingStep){
             double age=t-clicked;
             float miss=(chase.tip-clickedAt).len()/scale;
@@ -840,17 +948,17 @@ struct Motion {
             if(age>.142||isDrag||busy||!chase.validTip||chase.scoopTravel>1.10f||
                (at-clickedAt).len()>2.25f*scale||(!withinReach&&chase.tipTime-clicked>.0901)){
                 finishingStep=false;
-            }else if(withinReach&&age>=.018&&miss<=radius&&
+            }else if(withinReach&&age>=.018&&t-cancelAt>=Tap::blendTime&&miss<=radius&&
                      (chase.support&~(strike==Left?1u:2u))&&
                      chase.velocity.len()<1.25f*unit*scale&&
                      std::abs(steer.angularSpeed)<.84f&&std::abs(angleDiff(angle,steer.desired))<.055f){
                 // Start from the last visible shoulder position. Leave the
                 // OS event time, its target and the existing foot anchors alone.
-                joined=t;clickResponse=Strike;finishingStep=repeatTap=false;
-                outgoing={};holdHeading();
+                joined=t;clickResponse=Strike;finishingStep=false;
+                taps.start(t,clickedAt,{});holdHeading();
             }
-        }else if(joined>=0&&t-joined<.115&&(at-clickedAt).len()>3.f*scale){
-            releaseTap(t,lastFrame);
+        }else if(joined>=0&&t-joined<.145&&(at-clickedAt).len()>3.f*scale){
+            releaseTap(t);
         }
         bool warp=d>std::max(800.f,unit*10);
         if(warp){
@@ -860,9 +968,7 @@ struct Motion {
         if(d>.0001f){
             lastSample=t;
             if(buttons){
-                distance=std::max(distance,(at-pressAt).len()/scale);
-                if(!isDrag&&distance>=5)releaseTap(t,lastFrame);
-                isDrag=distance>=5;
+                checkDrag(t,at);
             }else if(allowShake&&t>cool&&!performing(t)){
                 if(d>700)gesture.reset();
                 int strength=gesture.update(t,at,scale);
@@ -1047,13 +1153,16 @@ struct Motion {
             p.stretch=drag;
             p.sit*=1-drag;p.step*=1-drag;p.run*=1-drag;
         }
-        if(t-clicked<lengths[strike]||t-cancelAt<Tap::blendTime){
-            if(clickResponse==Strike){
-                p.strike(currentTap(t));
-                p.fixedPress=true;p.pressPoint=clickedAt;p.edgeTap=edgeTap;
+        visibleTap={};
+        if(t-clicked<lengths[strike]||t-cancelAt<Tap::blendTime||
+           (taps.count&&t-taps.beats[taps.count-1].begin<lengths[strike])){
+            if(clickResponse==Strike||t-cancelAt<Tap::blendTime){
+                visibleTap=tapFrame(t);p.strike(visibleTap.pose);
+                p.fixedPress=true;p.pressPoint=visibleTap.target;p.edgeTap=edgeTap;
                 if(joined>=0)p.attention=gate(0,.063f,.092f,.269f,float(t-clicked))*
                                            (1-sm(0,.066f,float(t-joined)));
-            }else{
+            }
+            if(clickResponse!=Strike){
                 float age=float(t-clicked);
                 p.attention=gate(0,.063f,.092f,.269f,age);
                 if(clickResponse==InStride){

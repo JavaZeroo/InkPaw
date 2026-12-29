@@ -27,6 +27,8 @@ struct App {
     MenuZoom menuZoom;
     Writing writing;
     TextSpace space;
+    PetOpacity opacity;
+    SleepLook sleepLook;
     Artist artist;
     Motion motion;
     ShortcutKeys shortcutKeys;
@@ -39,12 +41,17 @@ struct App {
     Loudness* loud=nullptr;
     NOTIFYICONDATAW tray{};
     UINT taskbar=0;
-    bool running=true,paused=false,showingMenu=false,registered=false,raw=false,notified=false;
+    bool running=true,paused=false,presenting=false,showingMenu=false,registered=false,raw=false,notified=false;
+    bool suspended()const{return paused||presenting;}
+    WorkMode workMode()const{
+        return presenting?WorkMode::Present:config.precision?WorkMode::Precision:WorkMode::Daily;
+    }
     bool test=false,isolated=false,nextPanel=false,redisplay=false,editing=false;
     double nextFrame=0,uiDue=0,topDue=0,checkAudio=0,writeDue=0,showDue=0;
     int activeHz=60;
     int editingButtons=0;
     HCURSOR arrow=LoadCursorW(nullptr,IDC_ARROW),hand=LoadCursorW(nullptr,IDC_HAND);
+    HCURSOR cross=LoadCursorW(nullptr,IDC_CROSS);
     HCURSOR wait=LoadCursorW(nullptr,IDC_WAIT),busy=LoadCursorW(nullptr,IDC_APPSTARTING);
 
     bool createClass(const wchar_t* name,WNDPROC proc,bool ui=false){
@@ -81,8 +88,9 @@ struct App {
     void notify(bool add){
         if(test||isolated)return;
         tray.uFlags=NIF_MESSAGE|NIF_ICON|NIF_TIP|NIF_SHOWTIP;
-        swprintf(tray.szTip,std::size(tray.szTip),L"墨爪 InkPaw · %ls%ls%ls\n单击设置，右键菜单",
-             paused?L"已暂停":petNames[config.pet],registered?L" · ":L"",registered?keyNames[config.hotkey]:L"");
+        swprintf(tray.szTip,std::size(tray.szTip),L"墨爪 InkPaw · %ls · %ls%ls%ls\n单击设置，右键切换模式",
+             workNames[int(workMode())],suspended()?L"已暂停":petNames[config.pet],
+             registered?L" · ":L"",registered?keyNames[config.hotkey]:L"");
         if(add){
             notified=Shell_NotifyIconW(NIM_ADD,&tray)!=FALSE;
             if(notified){
@@ -100,7 +108,7 @@ struct App {
     }
     void hideLayers(){
         guard.request(false);
-        cue={};editingButtons=0;
+        cue={};opacity={};sleepLook={};editingButtons=0;
         mark.layer.hide();pet.hide();follow.reset();cursor.reset();menuZoom={};space.reset();writing.reset();
     }
     void shutdown(){
@@ -139,17 +147,45 @@ struct App {
         ShowWindow(panel.window,SW_HIDE);panel.hover=0;panel.down=0;
         motion.resume(now(),vec(mousePoint()));follow.reset();nextFrame=0;
     }
-    void togglePause(){
-        paused=!paused;
-        if(paused){hideLayers();shortcutKeys={};keys={};if(!isolated)audio.stop();}
-        else{motion.resume(now(),vec(mousePoint()));follow.reset();}
+    void updatePause(bool before){
+        if(suspended()!=before){
+            if(suspended()){
+                hideLayers();shortcutKeys={};keys={};
+                if(!isolated&&!test)audio.stop();
+                if(loud)loud->disconnect();
+            }else{
+                motion.resume(now(),vec(mousePoint()));follow.reset();
+            }
+            checkAudio=nextKeys=0;
+        }
         notify(false);panel.redraw();nextFrame=0;
+    }
+    void setWorkMode(WorkMode next){
+        if(workMode()==next)return;
+        bool was=suspended(),precision=config.precision;
+        // Presentation is session-only. Return to the saved profile and
+        // keep a pre-existing manual pause, even if the profile changes.
+        panel.presenting=presenting=next==WorkMode::Present;
+        if(!presenting)config.precision=next==WorkMode::Precision;
+        if(config.precision!=precision){checkAudio=0;changed();}
+        updatePause(was);
+    }
+    void togglePause(){
+        if(presenting){
+            setWorkMode(config.precision?WorkMode::Precision:WorkMode::Daily);
+            return;
+        }
+        bool was=paused;paused=!paused;updatePause(was);
     }
     void changed(){
         if(!isolated&&!test)writeDue=now()+.28;
-        if(!config.sound&&!isolated)audio.stop();
-        if(!config.keyFx){keys={};shortcutKeys={};}
-        if(!config.mode&&guard.data){guard.close();mark.layer.hide();}
+        if((!config.sound||config.precision)&&!isolated&&!test)audio.stop();
+        if(!config.reactions()||!config.allows(keys.action))keys={};
+        if(!config.reactions())shortcutKeys={};
+        if(!config.pointerMode()){
+            guard.request(false);mark.layer.hide();
+            if(guard.data)guard.close();
+        }
         panel.redraw();notify(false);nextFrame=0;
     }
     void showMenu(){
@@ -159,10 +195,16 @@ struct App {
         auto checked=[](bool on){return on?MF_CHECKED:MF_UNCHECKED;};
         AppendMenuW(menu,MF_STRING,1,L"打开设置…");
         SetMenuDefaultItem(menu,1,FALSE);
-        std::wstring pauseLabel=paused?L"继续跟随":L"暂停跟随";
+        std::wstring pauseLabel=presenting?L"结束演示":paused?L"继续跟随":L"暂停跟随";
         if(registered){pauseLabel+=L"\t";pauseLabel+=keyNames[config.hotkey];}
         AppendMenuW(menu,MF_STRING,2,pauseLabel.c_str());
         AppendMenuW(menu,MF_SEPARATOR,0,nullptr);
+        HMENU work=CreatePopupMenu();
+        constexpr const wchar_t* names[]={L"日常　使用已保存的偏好",L"精细操作　系统指针、静音",L"演示　收起宠物和标记"};
+        for(int i=0;i<3;++i)AppendMenuW(work,MF_STRING,10+i,names[i]);
+        CheckMenuRadioItem(work,10,12,10+int(workMode()),MF_BYCOMMAND);
+        std::wstring label=std::wstring(L"工作模式　")+workNames[int(workMode())];
+        AppendMenuW(menu,MF_POPUP,(UINT_PTR)work,label.c_str());
         for(Pet i:petOrder)AppendMenuW(pets,MF_STRING|checked(i==config.pet),20+i,petNames[i]);
         AppendMenuW(menu,MF_POPUP,(UINT_PTR)pets,L"选择宠物");
         for(int i=0;i<int(std::size(rates));i++){
@@ -170,7 +212,8 @@ struct App {
             AppendMenuW(ratesMenu,MF_STRING|checked(config.rate==rates[i]),40+i,str);
         }
         AppendMenuW(menu,MF_POPUP,(UINT_PTR)ratesMenu,L"帧率上限");
-        AppendMenuW(menu,MF_STRING|checked(config.sound),3,L"宠物音效");
+        AppendMenuW(menu,MF_STRING|checked(config.sound),3,
+                    config.precision||presenting?L"宠物音效（仅日常）":L"宠物音效");
         AppendMenuW(menu,MF_SEPARATOR,0,nullptr);
         AppendMenuW(menu,MF_STRING,4,L"退出墨爪");
         POINT pt=mousePoint();SetForegroundWindow(ctrl);
@@ -181,23 +224,34 @@ struct App {
         else if(cmd==2)togglePause();
         else if(cmd==3){config.sound=!config.sound;changed();}
         else if(cmd==4)running=false;
+        else if(cmd>=10&&cmd<=12)setWorkMode(WorkMode(cmd-10));
         else if(cmd>=20&&cmd<20+PetCount){config.pet=cmd-20;changed();}
         else if(cmd>=40&&cmd<40+int(std::size(rates))){config.rate=rates[cmd-40];changed();}
         motion.resume(now(),vec(mousePoint()));nextFrame=0;
     }
     void play(Clip clip){
-        if(config.sound&&!paused&&!isolated&&!test)audio.play(config.pet,clip);
+        if(config.sound&&!config.precision&&!suspended()&&!isolated&&!test)audio.play(config.pet,clip);
     }
     void doPanel(int id){
         using P=Panel;
         if(id<=0)return;
         bool pref=false;
         if(id>=P::Tab1&&id<=P::Tab5){
-            panel.tab=id-P::Tab1;panel.focus=0;panel.last=now();
+            panel.tab=id-P::Tab1;panel.editingMarker=0;panel.focus=0;panel.last=now();
             if(panel.tab==3)panel.game.reset(now());
             if(panel.keyPage())panel.startKey(panel.selectedKey);
         }
+        else if(id>=P::Work1&&id<P::Work1+3)setWorkMode(WorkMode(id-P::Work1));
         else if(id>=P::Shortcut1&&id<P::Shortcut1+int(shortcuts.size()))panel.startKey(id-P::Shortcut1);
+        else if(id>=P::KeyToggle1&&id<P::KeyToggle1+int(shortcuts.size())){
+            config.disabledKeys^=1<<(id-P::KeyToggle1);pref=true;
+        }
+        else if(panel.editingMarker&&id>=P::MarkSize1&&id<P::MarkSize1+int(std::size(markerSizes))){
+            (panel.editingMarker==2?config.paw:config.dot).size=id-P::MarkSize1;pref=true;
+        }
+        else if(panel.editingMarker&&id>=P::MarkColor1&&id<P::MarkColor1+int(std::size(markerColors))){
+            (panel.editingMarker==2?config.paw:config.dot).color=id-P::MarkColor1;pref=true;
+        }
         else if(id>=P::Play1&&id<P::Play1+Playground::count){
             panel.game.choose(id-P::Play1,now());
             auto clip=Playground::acts[id-P::Play1];
@@ -227,6 +281,21 @@ struct App {
         else switch(id){
             case P::Slower:case P::Faster:config.adjustSpeed(id==P::Slower?-1:1);pref=true;break;
             case P::Pause:togglePause();break;
+            case P::MarkerEdit:
+                panel.editingMarker=config.mode==2?2:1;
+                if(panel.focus)panel.focus=P::MarkerDone;
+                break;
+            case P::MarkerDone:
+                panel.editingMarker=0;
+                if(panel.focus)panel.focus=P::MarkerEdit;
+                break;
+            case P::EditDot:case P::EditPaw:panel.editingMarker=id==P::EditPaw?2:1;break;
+            case P::MarkerReset:(panel.editingMarker==2?config.paw:config.dot)=MarkerStyle{};pref=true;break;
+            case P::FadeText:config.fadeText=!config.fadeText;pref=true;break;
+            case P::SleepEyes:
+                config.sleepLook=!config.sleepLook;
+                if(panel.keyPage())panel.startKey(int(shortcuts.size())-1);
+                pref=true;break;
             case P::Prev:panel.singleStep(-1);break;
             case P::Next:panel.singleStep(1);break;
             case P::Play:panel.playing=!panel.playing;panel.last=now();break;
@@ -241,7 +310,7 @@ struct App {
             case P::ShakeIt:config.shake=!config.shake;pref=true;break;
             case P::RollIt:config.roll=!config.roll;pref=true;break;
             case P::VolumeIt:config.volume=!config.volume;checkAudio=0;pref=true;break;
-            case P::Reset:config=Settings{};guard.failed=panel.pointerFailed=false;bindKey();checkAudio=0;pref=true;break;
+            case P::Reset:config=Settings::firstUse();guard.failed=panel.pointerFailed=false;bindKey();checkAudio=0;pref=true;break;
             default:break;
         }
         if(pref)changed();
@@ -271,7 +340,7 @@ struct App {
         case WM_EXITSIZEMOVE:case WM_EXITMENULOOP:editing=false;nextFrame=0;return 0;
         case WM_ERASEBKGND:return TRUE;
         case WM_PAINT:{
-            PAINTSTRUCT ps{};HDC dc=BeginPaint(w,&ps);panel.paint(dc,config,paused,ps.rcPaint);
+            PAINTSTRUCT ps{};HDC dc=BeginPaint(w,&ps);panel.paint(dc,config,suspended(),ps.rcPaint);
             EndPaint(w,&ps);return 0;
         }
         case WM_DPICHANGED:{
@@ -284,7 +353,7 @@ struct App {
             if(LOWORD(lp)==HTCLIENT){
                 POINT pt=mousePoint();ScreenToClient(w,&pt);
                 int id=panel.at(vec(pt)/panel.dpi);
-                if(id==Panel::Field)SetCursor(config.mode?nullptr:arrow);
+                if(id==Panel::Field)SetCursor(config.pointerMode()?nullptr:arrow);
                 else SetCursor(id?hand:arrow);
                 return TRUE;
             }
@@ -349,6 +418,7 @@ struct App {
         case WM_KEYDOWN:
             if(wp==VK_ESCAPE){
                 if(panel.tab==3&&panel.game.popup){panel.game.popup=false;panel.redraw();}
+                else if(panel.editingMarker)doPanel(Panel::MarkerDone);
                 else hidePanel();
                 return 0;
             }
@@ -395,17 +465,18 @@ struct App {
             if(!pressed)editingButtons&=~bit;
             return;
         }
-        writing.mouseAction(t,bit==1&&!pressed&&!motion.isDrag,inside);
-        motion.button(t,bit,pressed,at);
+        bool click=bit==1&&!pressed&&!motion.isDrag&&!motion.releaseMoved(at);
+        writing.mouseAction(t,click,inside);
+        motion.button(t,bit,pressed,at,monitor.dpi);
     }
     void wheel(double t,float delta,V at){
         bool inside=busyEditing(at);
         writing.mouseAction(t,false,inside);
-        motion.allowRoll=config.roll;
+        motion.allowRoll=config.roll&&!config.precision;
         motion.scroll(t,delta,inside);
     }
     void rawInput(HRAWINPUT h){
-        if(paused||showingMenu||editing)return;
+        if(suspended()||showingMenu||editing)return;
         RAWINPUT input{};
         UINT bytes=sizeof(input);
         auto n=GetRawInputData(h,RID_INPUT,&input,&bytes,sizeof(RAWINPUTHEADER));
@@ -434,7 +505,7 @@ struct App {
             return 0;
         case WM_HOTKEY:if(wp==1)togglePause();return 0;
         case WM_VOLUME_EVENT:
-            if(config.volume&&!paused){
+            if(config.volume&&!config.precision&&!suspended()){
                 motion.voice(now());
                 if(wp)motion.wantSound=false;
                 nextFrame=0;
@@ -468,17 +539,27 @@ struct App {
         if(!pet.frame.resize(2*half,up+below))return false;
         POINT xy=point(center);xy.x-=half;xy.y-=up;
         artist.paint(pet.frame.pixels,pet.frame.width,pet.frame.height,size*renderScale,center-vec(xy),pose,config.style(),true,true);
-        return pet.present(xy);
+        BYTE alpha=petAlpha(motion.t0,xy,pose);
+        if(opacity.moving())activeHz=monitor.target(config.rate);
+        return pet.present(xy,alpha);
+    }
+    BYTE petAlpha(double t,POINT origin,const Pose& pose){
+        const RECT& band=writing.s.line;
+        bool blocked=config.avoidText&&config.fadeText&&space.away()&&
+                     PetOpacity::covers(band,origin,pet.frame.pixels,pet.frame.width,pet.frame.height,opacity.obscured);
+        bool precise=config.precision&&(pose.gripping||editingButtons||cursor.shape==cross||
+                     (motion.buttons&&t-motion.clicked>.095));
+        return opacity.update(t,blocked,precise);
     }
     void react(Shortcut action,double t,bool preview){
-        if(action==Shortcut::None||paused||!config.keyFx)return;
+        if(suspended()||!config.reactions()||!config.allows(action))return;
         if(preview){
             for(unsigned i=0;i<shortcuts.size();++i)if(shortcuts[i].action==action){
                 panel.startKey(int(i));panel.redraw();uiDue=0;break;
             }
         }else{
             float yaw=space.away()?space.lastShown.yaw:motion.facingNow();
-            keys.play(action,t,std::sin(yaw));
+            keys.play(action,t,std::sin(yaw),config.sleepLook&&motion.previousRest.sleep>.5f);
             nextFrame=0;
         }
     }
@@ -535,13 +616,12 @@ struct App {
         bodyScale.sample(t,monitor,at,follow.steps.previous,follow.steps.last>=0,logical);
         body.dpi=bodyScale.dpi.value;
         size=bodyScale.pixels.value;
-        motion.allowShake=config.shake;
+        motion.allowShake=config.shake&&!config.precision;
         motion.rest=float(config.rest);motion.response=config.response;
-        motion.precise=config.mode==3||menuZoom.inside;
+        motion.precise=config.precision||config.mode==3||menuZoom.inside;
         bool staying=busyEditing(at)&&space.away();
         bool forceRecall=!config.avoidText||(menuZoom.inside&&!staying)||writing.departed;
         staying=staying&&!forceRecall;
-        if(staying)zoom=1;
         V path=staying?space.anchor:at;
         pose=follow.sample(motion,t,path,body.dpi,loading&&!staying,size*zoom/body.dpi,config.maxSpeed);
         if(motion.wantSound){play(motion.sound);motion.wantSound=false;}
@@ -559,14 +639,15 @@ struct App {
             resumeFromEditor(t,at,center,pose);
         // Keep reactions at the actual pet position, including during text
         // avoidance. They must never initiate a recall or change the grip.
-        if(config.keyFx&&keys.active(t)){
+        if(config.reactions()&&keys.active(t)){
             pose.keys=keys.frame(t);
             if(keys.animating(t))activeHz=limit;
         }
+        if(sleepLook.apply(pose,t,keys,config.reactions()&&config.sleepLook))activeHz=limit;
         center=follow.finish(t,center,at,pose,body,size*space.renderScale*zoom,Pet(config.pet),!space.away());
         if(follow.between&&space.away())motion.lastInput=t;
         if(space.moving()||menuZoom.moving()||bodyScale.moving()||follow.pursuit.behind||follow.between)activeHz=limit;
-        cue.update(t,config.mode,motion,at,follow.pursuit.tip,size,editingButtons!=0);
+        cue.update(t,config.pointerMode(),motion,at,follow.pursuit.tip,size,editingButtons!=0);
         zoom*=size/requested;
         return center;
     }
@@ -603,8 +684,8 @@ struct App {
         bool loading=(cursor.shape==wait||cursor.shape==busy)&&
                      (sample.shown()||t-cursor.missing<.15);
         float size=std::min(432.f,config.size*monitor.dpi);
-        float zoom=test?1.f:menuZoom.sample(t,point,size/monitor.dpi);
         bool staying=busyEditing(at)&&space.away();
+        float zoom=test?1.f:menuZoom.sample(t,point,size/monitor.dpi,staying);
         RECT zone{};
         if(config.avoidText&&!test&&(!menuZoom.inside||staying))
             zone=writing.check(t,point,cursor.shape,sample.shown(),(motion.buttons|editingButtons)!=0,monitor,size,panel.window,editingButtons!=0);
@@ -614,14 +695,14 @@ struct App {
         float buffer=bodyScale.pixels.reserve;
         if(!paintPet(center,buffer,pose,space.renderScale*zoom*(size/buffer))){hideLayers();return;}
         bool ordinary=cursor.shape==arrow||cursor.shape==hand||loading;
-        bool custom=!isolated&&config.mode&&!guard.failed&&ordinary;
+        bool custom=!isolated&&config.pointerMode()&&!guard.failed&&ordinary;
         if(config.mode==3&&space.away())custom=false;
         int marker=cue.mode;
         if(!custom){
             guard.request(false);
-            bool ping=!isolated&&ordinary&&cue.pulse>0&&!space.away()&&!editingButtons;
+            bool ping=!isolated&&!config.precision&&ordinary&&cue.pulse>0&&!space.away()&&!editingButtons;
             if(!ping||!mark.draw(point,0,monitor.dpi,false,1,cue.pulse))mark.layer.hide();
-        }else if((marker&&!mark.draw(point,marker,monitor.dpi,cue.down,cue.alpha,cue.pulse))||!guard.request(true)){
+        }else if((marker&&!mark.draw(point,marker,monitor.dpi,cue.down,cue.alpha,cue.pulse,config.marker(marker)))||!guard.request(true)){
             guard.request(false);mark.layer.hide();
         }else if(!marker)mark.layer.hide();
         if(t>topDue){
@@ -661,14 +742,14 @@ struct App {
             }
             if(loud&&t>=checkAudio){
                 bool lost=false;
-                if(config.volume&&!paused)lost=!loud->connect(ctrl);
+                if(config.volume&&!config.precision&&!suspended())lost=!loud->connect(ctrl);
                 else loud->disconnect();
                 if(lost!=panel.volumeFailed){panel.volumeFailed=lost;panel.redraw();}
                 checkAudio=t+(lost?4:12);
             }
-            bool watchKeys=config.keyFx&&!paused&&!isolated&&!test;
+            bool watchKeys=config.reactions()&&!suspended()&&!isolated&&!test;
             if(watchKeys&&t>=nextKeys)checkShortcuts(t);
-            if(!paused&&!isolated&&t>=nextFrame){
+            if(!suspended()&&!isolated&&t>=nextFrame){
                 graphics(t);
                 schedule(nextFrame,t,std::max(1,activeHz));
             }
@@ -689,7 +770,7 @@ struct App {
                 UpdateWindow(panel.window);
                 schedule(uiDue,t,std::min(panel.tab==3?240:120,monitor.target(config.rate)));
             }
-            double next=(paused||isolated)?t+1:nextFrame;
+            double next=(suspended()||isolated)?t+1:nextFrame;
             if(watchKeys)next=std::min(next,nextKeys);
             if(view)next=std::min(next,uiDue);
             if(writeDue>0)next=std::min(next,writeDue);

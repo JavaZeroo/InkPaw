@@ -147,7 +147,9 @@ struct PointerCue {
         if(!trailing&&distance>size*.85f)trailing=true;
         if(trailing&&distance<size*.42f){trailing=false;settled=t;}
         float age=float(t-m.clicked);
-        down=held||m.buttons||(style==3&&age<.10f);
+        // A short click may be released before this paint. Keep its
+        // highlight for a few frames, without delaying the next action.
+        down=held||m.buttons||age<(style==3?.10f:.044f);
         bool signal=(m.clickResponse!=Motion::Strike||m.edgeTap||m.joined>=0)&&age>=0&&age<.238f;
         pulse=signal?sm(0,.238f,age):0;
         if(signal&&m.joined>=0){
@@ -167,47 +169,57 @@ struct Marker {
     Canvas canvas;
     int mode=-1,pressed=-1,span=0,opacity=-1,ripple=-1;
     POINT previous{LONG_MIN,LONG_MIN};
+    float paintedScale=0;
+    int paintedColor=-1;
+    static int diameter(float dpi,MarkerStyle look={}){
+        return 2*std::max(8,rnd(dpi*look.scale()*13))+1;
+    }
     // Mode zero paints only a ripple under the native system cursor.
-    static void raster(Canvas& canvas,Color* pixels,int n,float dpi,int mode,bool down,int fade,float pulse){
-        canvas.begin(pixels,n,n,dpi,{n*.5f,n*.5f});
+    static void raster(Canvas& canvas,Color* pixels,int n,float dpi,int mode,bool down,int fade,float pulse,MarkerStyle look={}){
+        canvas.begin(pixels,n,n,dpi*look.scale(),{n*.5f,n*.5f});
+        Color accent=look.accent();
+        Color pressed=look.color?tint(accent,0x152036,.36f):0xff8b3c;
         Color light=0xfffdf7,dark=0x17141c;
         if(pulse>0){
             const float radius=mix(4.5f,11.65f,pulse);
             V v{radius,0};
             for(int i=1;i<=28;i++){
                 V next=forward(tau*i/28.f+pi*.5f)*radius;
-                canvas.line(v,next,.95f,.95f,0xf49419,(1-pulse)*.95f);
+                canvas.line(v,next,.95f,.95f,look.color?accent:0xf49419,(1-pulse)*.95f);
                 v=next;
             }
         }
         if(mode==1){
             canvas.dot({},4.65f,light);
             canvas.dot({},3.4f,dark);
-            canvas.dot({},2.15f,down?0xff8b3c:0xffc046);
+            canvas.dot({},2.15f,down?pressed:accent);
         }else if(mode==2){
             for(int pass=0;pass<2;pass++){
                 float add=pass?0:1.35f;
-                Color rgb=pass?(down?0xe88627:dark):light;
+                Color ink=look.color?tint(accent,dark,.23f):dark;
+                Color rgb=pass?(down?(look.color?pressed:0xe88627):ink):light;
                 canvas.ellipse({0,0},4.6f+add,3.25f+add,0,rgb);
                 for(int side:{-1,1}){
                     canvas.ellipse({side*1.89f,-5.03f},1.64f+add,2.21f+add,side*.16f,rgb);
                     canvas.ellipse({side*5.43f,-2.97f},1.47f+add,1.96f+add,side*.63f,rgb);
                 }
             }
-            canvas.dot({},1.28f,0xffc554);
+            canvas.dot({},1.28f,look.color?light:0xffc554);
         }
         if(fade!=255)for(int j=0;j<n*n;j++)
             pixels[j]=attenuate(pixels[j],unsigned(fade));
     }
-    bool draw(POINT pt,int which,float dpi,bool down,float visibility=1,float pulse=0){
-        int n=2*std::max(8,rnd(dpi*13))+1;
+    bool draw(POINT pt,int which,float dpi,bool down,float visibility=1,float pulse=0,MarkerStyle look={}){
+        int n=diameter(dpi,look);
         int fade=rnd(sat(visibility)*255),wave=rnd(sat(pulse)*240);
-        bool paint=span!=n||mode!=which||pressed!=int(down)||opacity!=fade||ripple!=wave;
+        bool paint=span!=n||mode!=which||pressed!=int(down)||opacity!=fade||ripple!=wave||
+                   paintedColor!=look.color||paintedScale!=dpi*look.scale();
         if(!layer.window&&!layer.create())return false;
         if(!layer.frame.resize(n,n))return false;
         if(paint){
             mode=which;pressed=down;span=n;opacity=fade;ripple=wave;
-            raster(canvas,layer.frame.pixels,n,dpi,which,down,fade,pulse);
+            paintedColor=look.color;paintedScale=dpi*look.scale();
+            raster(canvas,layer.frame.pixels,n,dpi,which,down,fade,pulse,look);
         }
         if(paint||pt.x!=previous.x||pt.y!=previous.y||!layer.visible){
             POINT target{pt.x-span/2,pt.y-span/2};
@@ -387,7 +399,7 @@ struct Follow {
             pose.drag*=ratio;pose.stretch*=ratio;pose.pull*=ratio;
             if(pose.gripping){
                 float chase=sm(.01f,.29f,(desiredCenter-center).len()/size);
-                pose.step=std::max(pose.step,chase*(1-pose.drag));
+                pose.step=std::max(pose.step,chase*(1-pose.drag)*(1-pose.paw));
                 // A one-pixel report can exceed a single frame's stride at
                 // high refresh rates. Reach with the wrists only. The hips
                 // and supporting rear paws stay on their constrained path.
