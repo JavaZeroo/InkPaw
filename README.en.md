@@ -14,11 +14,11 @@ InkPaw runs offline as a single portable executable. The interface is in Simplif
 
 ## Getting started
 
-1. Pick [InkPaw.exe](https://github.com/JavaZeroo/InkPaw/releases/latest/download/InkPaw.exe) for all nine pets and four sound effects, or [InkPaw-Original.exe](https://github.com/JavaZeroo/InkPaw/releases/latest/download/InkPaw-Original.exe) for eight pets without Luo Xiaohei or pet sounds. The [portable ZIP](https://github.com/JavaZeroo/InkPaw/releases/download/v1.15.0/InkPaw-1.15.0-win64.zip) includes the nine-pet version and instructions in Chinese.
+1. [Download InkPaw.exe](https://github.com/JavaZeroo/InkPaw/releases/latest/download/InkPaw.exe) for all nine pets and four sound effects. The [portable ZIP](https://github.com/JavaZeroo/InkPaw/releases/download/v1.15.0/InkPaw-1.15.0-win64.zip) includes the same executable, instructions in Chinese and license files.
 2. Double-click the EXE. If an older version is running, confirm the switch to close it cleanly. Choose a pet under **外观**. Press <kbd>F1</kbd> in settings to try a dot or paw print before applying it to your desktop.
 3. Closing settings leaves the pet running. Press <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>P</kbd> to pause or resume. Right-click the tray icon to restore the Windows pointer (**恢复系统指针**) or quit (**退出墨爪**).
 
-Both executables are unsigned. Run `Get-FileHash .\InkPaw.exe -Algorithm SHA256` in PowerShell, substituting your filename, and compare it with [SHA256SUMS.txt](https://github.com/JavaZeroo/InkPaw/releases/download/v1.15.0/SHA256SUMS.txt).
+The executable is unsigned. Run `Get-FileHash .\InkPaw.exe -Algorithm SHA256` in PowerShell and compare the result with [SHA256SUMS.txt](https://github.com/JavaZeroo/InkPaw/releases/download/v1.15.0/SHA256SUMS.txt).
 
 ## What's new in 1.15.0
 
@@ -34,7 +34,7 @@ Upgrading from 1.13 also brings double-tap reactions, a softer fade as the pet l
 
 ## Settings and privacy
 
-The personal edition keeps preferences in `%LOCALAPPDATA%\InkPaw\settings.ini` and saves a `.pre-1.15` backup before migrating older settings. The original edition imports compatible preferences once, then uses `settings-original.ini` in the same directory.
+InkPaw keeps preferences in `%LOCALAPPDATA%\InkPaw\settings.ini` and saves a `.pre-1.15` backup before migrating older settings.
 
 InkPaw checks enabled shortcut keys, text field bounds and output volume changes locally. It does not read the clipboard or the text you type. In settings, press F1 to preview an optional local report with the version, display scale, refresh rate and recent frame timings. Nothing is uploaded automatically.
 
@@ -57,7 +57,7 @@ Install x86_64 MinGW-w64 with UCRT and make sure `g++` and `windres` are on your
 .\release\InkPaw.exe
 ```
 
-Use `.\build.ps1 -Stage -Test` to build a separate copy and run the tests. Add `-Original` for the eight-pet edition. See the [build and distribution notes](docs/distribution.md) for reproducible builds. The optional [showcase generator](tools/showcase.py) uses Python 3, FFmpeg and synthetic inputs to render these demos with the desktop engine.
+Use `.\build.ps1 -Stage -Test` to build a separate copy and run the tests. See the [build and distribution notes](docs/distribution.md) for reproducible builds. The optional [showcase generator](tools/showcase.py) uses Python 3, FFmpeg and synthetic inputs to render these demos with the desktop engine.
 
 ## License
 

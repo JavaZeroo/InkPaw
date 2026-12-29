@@ -1,6 +1,6 @@
 # InkPaw 1.15 候选版与素材登记
 
-本页记录 [Roadmap #1](https://github.com/JavaZeroo/InkPaw/issues/1) 中与 Windows x64 分发有关的构建输入、测试范围及待核事项。两个版本均用于试用。选入候选版仅表示技术上允许编入，正式销售和宣传仍需独立审核。
+本页记录 [Roadmap #1](https://github.com/JavaZeroo/InkPaw/issues/1) 中与 Windows x64 分发有关的构建输入、测试范围及待核事项。GitHub Release 只提供一个 Windows 程序 `InkPaw.exe`，便携 ZIP 内为同一文件。下文的 `-Original` 仅供开发时检查素材剔除和配置回退。正式销售和宣传仍需独立审核。
 
 ## 选择构建
 
@@ -8,8 +8,8 @@
 
 | 用途 | 命令 | `build/candidate` 内的文件 | 包含内容 |
 | --- | --- | --- | --- |
-| 个人试用 | `.\build.ps1 -Stage -Test` | `InkPaw.exe` | 9 个角色及 4 种音效 |
-| 原创角色候选 | `.\build.ps1 -Stage -Original -Test` | `InkPaw-Original.exe` | 8 个角色，无宠物音效 |
+| 公开下载 | `.\build.ps1 -Stage -Test` | `InkPaw.exe` | 9 个角色及 4 种音效 |
+| 内部素材检查 | `.\build.ps1 -Stage -Original -Test` | `InkPaw-Original.exe` | 8 个角色，无宠物音效 |
 
 两个版本使用同一套步态和点击逻辑。[宠物目录](../src/motion.hpp) 分开存储配置 ID 和菜单顺序。首次使用及恢复默认时选择黑猫与系统指针。个人版读取 `%LOCALAPPDATA%\InkPaw\settings.ini`。原创版优先读取同目录下的 `settings-original.ini`，尚未创建时导入个人版偏好，遇到不可用的 `Pet=8` 回退至黑猫。原创版另存设置，保留个人版原有的角色选择。
 

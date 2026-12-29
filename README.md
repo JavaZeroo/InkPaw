@@ -20,10 +20,7 @@
 
 ## 把它带到桌面
 
-| 下载 | 包含内容 |
-| --- | --- |
-| [**InkPaw.exe**](https://github.com/JavaZeroo/InkPaw/releases/latest/download/InkPaw.exe) | 个人试用版，含 9 只宠物和 4 种音效。也可下载[带说明的便携包](https://github.com/JavaZeroo/InkPaw/releases/download/v1.15.0/InkPaw-1.15.0-win64.zip) |
-| [InkPaw-Original.exe](https://github.com/JavaZeroo/InkPaw/releases/latest/download/InkPaw-Original.exe) | 原创候选版，含 8 只宠物，无罗小黑和宠物音效。两版的跟随和点击动作相同 |
+[**下载 InkPaw.exe**](https://github.com/JavaZeroo/InkPaw/releases/latest/download/InkPaw.exe)，内含 9 只宠物和 4 种音效。[便携 ZIP](https://github.com/JavaZeroo/InkPaw/releases/download/v1.15.0/InkPaw-1.15.0-win64.zip) 包含同一个 EXE，另附使用说明和许可文件。
 
 1. **双击运行。** 首次使用会看到黑猫和原来的 Windows 箭头。已有旧版运行时，确认版本号再切换，旧设置会保留。
 2. **选一只宠物。** 在「外观」里换宠物、调整大小。在设置窗口按 <kbd>F1</kbd>，可以先试试圆点和爪印。按 <kbd>Esc</kbd> 返回，或将喜欢的指针应用到桌面。
@@ -63,7 +60,7 @@
 
 选择圆点、爪印或仅宠物时，程序会临时隐藏普通系统箭头。任务管理器里可能有两个 InkPaw 进程，辅助进程负责在主程序退出或无响应时恢复指针。程序不会自行添加开机启动项。
 
-个人版设置保存在 `%LOCALAPPDATA%\InkPaw\settings.ini`，首次升级旧格式时会备份为 `settings.ini.pre-1.15`。原创版首次导入可用偏好，之后单独使用 `settings-original.ini`。如需回退，请先退出墨爪，按[使用说明](使用说明.txt)恢复设置。
+设置保存在 `%LOCALAPPDATA%\InkPaw\settings.ini`，首次升级旧格式时会备份为 `settings.ini.pre-1.15`。如需回退，请先退出墨爪，按[使用说明](使用说明.txt)恢复设置。
 
 </details>
 
@@ -89,7 +86,7 @@ Set-Location InkPaw
 .\release\InkPaw.exe
 ```
 
-运行 `.\build.ps1 -Stage -Test` 可在 `build\candidate\` 生成一个独立副本并运行测试。加上 `-Original` 可构建原创候选版。[构建与分发说明](docs/distribution.md)列出了编译器版本、双构建步骤和两版的素材范围。
+运行 `.\build.ps1 -Stage -Test` 可在 `build\candidate\` 生成一个独立副本并运行测试。[构建与分发说明](docs/distribution.md)列出了编译器版本、复现步骤和素材范围。
 
 | 想了解什么 | 从这里开始 |
 | --- | --- |
