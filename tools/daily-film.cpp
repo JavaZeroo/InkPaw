@@ -13,7 +13,7 @@ struct Chapter {
     V start,focus;
 };
 const Chapter scenes[]={
-    {L"停在图标旁",L"停稳后仍挡住图标",L"站定时给图标留出位置",
+    {L"背身站位",L"鼠标落在身体轮廓内",L"指针对准前爪落点",
      L"鼠标向上移动 240 像素后停住。观察金色圆点下方的按钮。",186,2,1.02f,pi,{960,730},{370,396.8f}},
     {L"快划后点击",L"停下来对着空处挥爪",L"落点亮一下，继续追赶",
      L"用 0.2 秒向右移动 720 像素，停 0.1 秒后单击。两边的按下时刻完全相同。",192,1,.772f,pi*.5f,{400,480},{105,259}},
@@ -131,8 +131,6 @@ struct Scene {
         a.artist.paint(pic.surface.pixels,w,h,size,local,p,a.config.style());
 #ifndef INKPAW_111
         pic.h.opacity=a.cue.alpha;pic.h.pulse=a.cue.pulse;
-        PointerCue cue=a.cue;cue.hot=local+(at-center)*scale;
-        cue.clearTarget(pic.surface.pixels,w,h,{},scale);
 #endif
     }
 };
@@ -152,7 +150,7 @@ struct Film {
         for(auto v:{V{49,44},V{64,36},V{81,41},V{91,55}})g.disk(v.x,v.y,6.7f,green);
         g.label(L"墨爪  InkPaw",{111,23,340,64},31,inkColor,true);
         g.fill({349,32,105,43},0xddeedb,22);
-        g.label(L"1.12",{349,31,105,43},25,green,true,1);
+        g.label(L"1.12.2",{349,31,105,43},25,green,true,1);
         g.label(L"罗小黑   /   相同鼠标轨迹对比",{790,22,760,64},27,muted,false,2);
         wchar_t n[16];swprintf(n,16,L"%02d",scene.id+1);
         g.label(n,{51,103,81,71},49,0x82a77b,true);
@@ -165,7 +163,7 @@ struct Film {
                 for(int yy=0;yy<depth-20;yy+=30)
                     g.disk(x+20+xx,top+30+yy,1.45f,side?0xcbdcca:0xd8dcd6);
             g.fill({x+24,216,123,43},side?green:0x606960,21.5f);
-            g.label(side?L"1.12":L"1.11",{x+24,215,123,43},26,0xffffff,true,1);
+            g.label(side?L"1.12.2":L"1.11",{x+24,215,123,43},26,0xffffff,true,1);
             g.label(side?c.after:c.before,{x+13,669,region-26,59},27,side?green:0x485348,true,1);
             if(scene.id==0){
                 float row=top+c.focus.y-240*c.scale;
@@ -292,4 +290,3 @@ int main(int argc,char** argv){
     if(gd::GdiplusStartup(&token,&input,nullptr)!=gd::Ok)return 8;
     int rc=makeFilm(argv[1]);gd::GdiplusShutdown(token);return rc;
 }
-

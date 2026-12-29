@@ -1,7 +1,7 @@
 """Render the README artwork from native InkPaw frames on Windows.
 
 From the repository root, run python tools/showcase.py. Optionally add
---compare path/to/v1.12.0/src to export the half-speed comparison movie.
+--compare path/to/v1.12.1/src to export the half-speed GIF and movie.
 Requires MinGW-w64 and FFmpeg in PATH (or set the FFMPEG variable).
 """
 import argparse
@@ -51,16 +51,23 @@ encode(current, 4, "1080x190", 1, media / "pets.png", ["-frames:v", "1", "-vf", 
 
 if args.compare:
     if not (args.compare / "application.hpp").is_file() or args.compare.resolve() == Path("src").resolve():
-        raise SystemExit("Pass the src directory from tag v1.12.0.")
+        raise SystemExit("Pass the src directory from tag v1.12.1.")
     old = compile_demo(args.compare, True)
     movies = []
     for exe in (old, current):
         part = exe.with_suffix(".mkv")
         encode(exe, 5, "560x464", 60, part, ["-c:v", "ffv1", "-pix_fmt", "bgr0"])
         movies.extend(["-i", part])
-    movie = work / "InkPaw-1.12.1-back-tap.mp4"
+    movie = work / "InkPaw-1.12.2-back-tap.mp4"
     sp.run([ffmpeg, "-v", "error", "-y", *movies, "-filter_complex",
             "hstack,scale=out_color_matrix=bt709,format=yuv420p",
             "-c:v", "libx264", "-crf", "15", "-preset", "fast", "-color_primaries", "bt709",
             "-color_trc", "bt709", "-colorspace", "bt709", "-movflags", "+faststart", "-an", movie], check=True)
     print(movie, movie.stat().st_size, "bytes")
+    # Feed the lossless native renders to the GIF encoder as well. Each
+    # 1.2 second input sequence plays for 2.4 seconds in both formats.
+    comparison = media / "back-tap-compare.gif"
+    sp.run([ffmpeg, "-v", "error", "-y", *movies, "-filter_complex",
+            "hstack,fps=25,scale=840:348:flags=lanczos," + palette,
+            "-loop", "0", "-an", comparison], check=True)
+    print(comparison, comparison.stat().st_size, "bytes")

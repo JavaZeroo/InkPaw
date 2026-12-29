@@ -108,10 +108,10 @@ struct Film {
                 g.label(petNames[petOrder[i]],{x-60,141,120,36},20,dark,true,1);
             }
         }else{
-            story.reset(XiaoHei,pi-(part==1?.70f:0),part==2?V{960,24}:V{960,600});
+            story.reset(XiaoHei,pi-(part==1?.70f:0),part==2?V{960,120}:V{960,600});
             if(!old)g.g.Clear(Painter::rgb(0xe7f3e1));
             g.fill({34,27,124,42},old?0x73776a:green,21);
-            g.label(old?L"1.12.0":L"1.12.1",{34,26,124,42},23,cream,true,1);
+            g.label(old?L"1.12.1":L"1.12.2",{34,26,124,42},23,cream,true,1);
             const wchar_t* titles[]={L"背身单击",L"斜背身单击",L"屏幕上沿"};
             g.label(titles[part],{176,20,340,54},26,dark,true,2);
             if(part==2)g.line(32,103,528,103,0xa0ada1,1.6f);
@@ -131,9 +131,13 @@ struct Film {
         if(!pet.resize(x*2,y*2))std::abort();
         V local=V{float(x),float(y)}+location-vec(point(location));
         story.app.artist.paint(pet.pixels,pet.width,pet.height,size,local,pose,style);
+#ifdef INKPAW_BASELINE
         PointerCue cue=story.app.cue;
         cue.hot=hot-location+local;
         cue.clearTarget(pet.pixels,pet.width,pet.height,{},scale);
+#else
+        (void)hot;(void)scale;
+#endif
         over(pet,location);
     }
     bool output(int scene,int f,int part,int period){
@@ -147,9 +151,9 @@ struct Film {
             // Prime the loop with one copy of the actual input, so the
             // first frame inherits the final heading and settled feet.
             story.advance(scene,scene<4?period+f:f,period);
-            V base{716,265};
+            V base{716,234};
             float scale=1.6f;
-            if(scene==1){scale=1.47f;base={192,231};}
+            if(scene==1){scale=1.47f;base={192,178};}
             if(scene==2){
                 scale=1;base={192,205};
                 Painter g(frame.dc,1);
@@ -162,7 +166,7 @@ struct Film {
                 }
             }
             if(scene==3){
-                scale=1.23f;base={166,218};
+                scale=1.23f;base={166,202};
                 Painter g(frame.dc,1);
                 int n=f>336?0:std::clamp((f-15)/111,0,2);
                 const wchar_t* keys[]={L"Ctrl + C",L"Ctrl + V",L"Ctrl + S"};
@@ -171,8 +175,8 @@ struct Film {
                 g.label(keys[n],{134,203,116,43},21,down?cream:dark,true,1);
             }
             if(scene==5){
-                scale=part==2?2.1f:2.34f;
-                base=part==2?V{193,153}:V{280,363};
+                scale=part==2?1.6f:2.28f;
+                base=part==2?V{236,295}:V{280,324};
                 if(part==1)base.x+=31;
             }
             V pos=base+(story.center-story.origin)*scale;
