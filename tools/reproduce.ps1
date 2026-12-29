@@ -3,7 +3,7 @@ param([switch]$Original,[switch]$Test,[switch]$StageRelease)
 $ErrorActionPreference = 'Stop'
 Push-Location (Split-Path -Parent $PSScriptRoot)
 try {
-    $compiler = (Get-Command g++.exe -CommandType Application).Source
+    $compiler = (Get-Command g++.exe -CommandType Application | Select-Object -First 1).Source
     $bin = Split-Path -Parent $compiler
     $package = Join-Path (Split-Path -Parent $bin) 'version_info.txt'
     $version = 'winlibs personal build version gcc-16.2.0-mingw-w64ucrt-14.0.0-r3'
@@ -12,7 +12,7 @@ try {
         throw "Expected WinLibs x64 POSIX UCRT 16.2.0-14.0.0-r3. See docs/distribution.md."
     }
     foreach ($command in 'ld.exe','windres.exe') {
-        $path = (Get-Command $command -CommandType Application).Source
+        $path = (Get-Command $command -CommandType Application | Select-Object -First 1).Source
         if ((Split-Path -Parent $path) -ne $bin -or ((& $path --version)[0] -notmatch ' 2\.47\.20260726$')) {
             throw "Wrong binutils for $command"
         }
