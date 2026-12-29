@@ -3,6 +3,7 @@
 #include "pointer.hpp"
 #include "tracking.hpp"
 #include "textspace.hpp"
+#include "support.hpp"
 
 namespace ink {
 inline LRESULT CALLBACK router(HWND,UINT,WPARAM,LPARAM);
@@ -42,7 +43,17 @@ struct App {
     NOTIFYICONDATAW tray{};
     UINT taskbar=0;
     bool running=true,paused=false,presenting=false,showingMenu=false,registered=false,raw=false,notified=false;
-    bool suspended()const{return paused||presenting;}
+    SessionEvents sessions;
+    FrameStats stats;
+    enum SystemHold { Locked=1, Sleeping=2, Ending=4, Disconnected=8 };
+    unsigned blocked=0;
+    bool suspended()const{return paused||presenting||blocked;}
+    void systemPause(unsigned reason,bool on){
+        bool was=suspended();
+        if(on)blocked|=reason;
+        else {blocked&=~reason;redisplay=true;}
+        updatePause(was);
+    }
     WorkMode workMode()const{
         return presenting?WorkMode::Present:config.precision?WorkMode::Precision:WorkMode::Daily;
     }
@@ -71,14 +82,20 @@ struct App {
         if(test)return true;
         follow.steps.seed=uint32_t(GetTickCount64());
         if(!isolated){
-            config.load();
+            config=Settings::firstUse();
+            auto file=Settings::source();
+            config.load(file);
+            if(file!=Settings::file(false)||Settings::version(file)<Settings::schema)
+                writeDue=now()+.28;
+            sessions.start(ctrl);
             taskbar=RegisterWindowMessageW(L"TaskbarCreated");
             tray.cbSize=sizeof(tray);tray.hWnd=ctrl;tray.uID=1;tray.uCallbackMessage=WM_TRAY;
             tray.hIcon=appIcon(GetSystemMetrics(SM_CXSMICON));
             notify(true);bindKey();
             RAWINPUTDEVICE device{1,2,RIDEV_INPUTSINK,ctrl};
             raw=RegisterRawInputDevices(&device,1,sizeof(device))!=FALSE;
-            audio.init();loud=new Loudness;
+            if constexpr(hasPetSounds)audio.init();
+            loud=new Loudness;
         }else{
             config.sound=false;config.hotkey=false;
         }
@@ -112,7 +129,7 @@ struct App {
         mark.layer.hide();pet.hide();follow.reset();cursor.reset();menuZoom={};space.reset();writing.reset();
     }
     void shutdown(){
-        hideLayers();guard.close();writing.probe.close();
+        sessions.stop();hideLayers();guard.close();writing.probe.close();
         if(registered){UnregisterHotKey(ctrl,1);registered=false;}
         if(notified){Shell_NotifyIconW(NIM_DELETE,&tray);notified=false;}
         if(raw){RAWINPUTDEVICE device{1,2,RIDEV_REMOVE,nullptr};RegisterRawInputDevices(&device,1,sizeof(device));raw=false;}
@@ -175,7 +192,7 @@ struct App {
             setWorkMode(config.precision?WorkMode::Precision:WorkMode::Daily);
             return;
         }
-        bool was=paused;paused=!paused;updatePause(was);
+        bool was=suspended();paused=!paused;updatePause(was);
     }
     void changed(){
         if(!isolated&&!test)writeDue=now()+.28;
@@ -200,7 +217,7 @@ struct App {
         AppendMenuW(menu,MF_STRING,2,pauseLabel.c_str());
         AppendMenuW(menu,MF_SEPARATOR,0,nullptr);
         HMENU work=CreatePopupMenu();
-        constexpr const wchar_t* names[]={L"日常　使用已保存的偏好",L"精细操作　系统指针、静音",L"演示　收起宠物和标记"};
+        constexpr const wchar_t* names[]={L"日常　使用已保存的偏好",hasPetSounds?L"精细操作　系统指针、静音":L"精细操作　系统指针",L"演示　收起宠物和标记"};
         for(int i=0;i<3;++i)AppendMenuW(work,MF_STRING,10+i,names[i]);
         CheckMenuRadioItem(work,10,12,10+int(workMode()),MF_BYCOMMAND);
         std::wstring label=std::wstring(L"工作模式　")+workNames[int(workMode())];
@@ -212,9 +229,12 @@ struct App {
             AppendMenuW(ratesMenu,MF_STRING|checked(config.rate==rates[i]),40+i,str);
         }
         AppendMenuW(menu,MF_POPUP,(UINT_PTR)ratesMenu,L"帧率上限");
-        AppendMenuW(menu,MF_STRING|checked(config.sound),3,
-                    config.precision||presenting?L"宠物音效（仅日常）":L"宠物音效");
+        if constexpr(hasPetSounds)
+            AppendMenuW(menu,MF_STRING|checked(config.sound),3,
+                        config.precision||presenting?L"宠物音效（仅日常）":L"宠物音效");
         AppendMenuW(menu,MF_SEPARATOR,0,nullptr);
+        AppendMenuW(menu,MF_STRING,5,L"恢复系统指针");
+        AppendMenuW(menu,MF_STRING,6,L"帮助与隐私…");
         AppendMenuW(menu,MF_STRING,4,L"退出墨爪");
         POINT pt=mousePoint();SetForegroundWindow(ctrl);
         int cmd=TrackPopupMenuEx(menu,TPM_RIGHTBUTTON|TPM_RETURNCMD|TPM_NONOTIFY|TPM_BOTTOMALIGN,pt.x,pt.y,ctrl,nullptr);
@@ -222,22 +242,27 @@ struct App {
         showingMenu=false;
         if(cmd==1)showPanel();
         else if(cmd==2)togglePause();
-        else if(cmd==3){config.sound=!config.sound;changed();}
+        else if(hasPetSounds&&cmd==3){config.sound=!config.sound;changed();}
         else if(cmd==4)running=false;
+        else if(cmd==5)doPanel(Panel::RestoreArrow);
+        else if(cmd==6){doPanel(Panel::Guide);showPanel();}
         else if(cmd>=10&&cmd<=12)setWorkMode(WorkMode(cmd-10));
         else if(cmd>=20&&cmd<20+PetCount){config.pet=cmd-20;changed();}
         else if(cmd>=40&&cmd<40+int(std::size(rates))){config.rate=rates[cmd-40];changed();}
         motion.resume(now(),vec(mousePoint()));nextFrame=0;
     }
     void play(Clip clip){
-        if(config.sound&&!config.precision&&!suspended()&&!isolated&&!test)audio.play(config.pet,clip);
+        if(hasPetSounds&&config.sound&&!config.precision&&!suspended()&&!isolated&&!test)audio.play(config.pet,clip);
     }
     void doPanel(int id){
         using P=Panel;
         if(id<=0)return;
         bool pref=false;
-        if(id>=P::Tab1&&id<=P::Tab5){
-            panel.tab=id-P::Tab1;panel.editingMarker=0;panel.focus=0;panel.last=now();
+        if(id==P::Continue)id=P::Tab1;
+        if(id==P::Guide||(id>=P::Tab1&&id<=P::Tab5)){
+            panel.trial=0;
+            panel.tab=id==P::Guide?5:id-P::Tab1;panel.editingMarker=0;panel.focus=0;panel.last=now();
+            panel.down=0;
             if(panel.tab==3)panel.game.reset(now());
             if(panel.keyPage())panel.startKey(panel.selectedKey);
         }
@@ -259,7 +284,7 @@ struct App {
         }
         else if(id>=P::Pet1&&id<P::Pet1+PetCount){
             config.pet=id-P::Pet1;pref=true;
-            if(config.pet==XiaoHei){panel.startClip(Sit);panel.angle=0;}
+            if(isGuestCat(config.pet)){panel.startClip(Sit);panel.angle=0;}
             else panel.startClip(Walk);
         }
         else if(id>=P::Mode1&&id<P::Mode1+pointerModes){
@@ -281,6 +306,28 @@ struct App {
         else switch(id){
             case P::Slower:case P::Faster:config.adjustSpeed(id==P::Slower?-1:1);pref=true;break;
             case P::Pause:togglePause();break;
+            case P::TryDot:case P::TryPaw:
+                doPanel(P::Tab4);panel.trial=id==P::TryDot?1:2;
+                panel.focus=P::Guide;break;
+            case P::ApplyTrial:
+                if(!panel.trial||panel.tab!=3)return;
+                config.mode=panel.trial;
+                setWorkMode(WorkMode::Daily);
+                panel.trial=panel.focus=0;
+                guard.failed=panel.pointerFailed=false;pref=true;break;
+            case P::RestoreArrow:
+                config.mode=0;guard.failed=panel.pointerFailed=false;pref=true;break;
+            case P::Privacy:case P::Report:case P::License:case P::Credits:case P::Feedback:{
+                if(isolated||test)return;
+                hideLayers();editing=true;
+                if(id==P::Privacy)MessageBoxW(panel.window,privacy,L"墨爪 · 隐私与兼容性",MB_OK);
+                else if(id==P::Report)exportReport(panel.window,stats.report(monitor.hz,monitor.dpi,config.rate));
+                else if(id==P::Feedback)ShellExecuteW(panel.window,L"open",L"https://github.com/JavaZeroo/InkPaw/issues",nullptr,nullptr,SW_SHOWNORMAL);
+                else MessageBoxW(panel.window,noticeText(id==P::License?201:202).c_str(),
+                                 id==P::License?L"墨爪 · 开源许可":L"墨爪 · 致谢",MB_OK);
+                editing=false;motion.resume(now(),vec(mousePoint()));nextFrame=0;
+                break;
+            }
             case P::MarkerEdit:
                 panel.editingMarker=config.mode==2?2:1;
                 if(panel.focus)panel.focus=P::MarkerDone;
@@ -306,7 +353,9 @@ struct App {
             case P::Shadow:config.shadow=!config.shadow;pref=true;break;
             case P::AvoidText:config.avoidText=!config.avoidText;writing.reset();pref=true;break;
             case P::KeyFx:config.keyFx=!config.keyFx;pref=true;break;
-            case P::Sounds:config.sound=!config.sound;pref=true;break;
+            case P::Sounds:
+                if constexpr(hasPetSounds){config.sound=!config.sound;pref=true;}
+                break;
             case P::ShakeIt:config.shake=!config.shake;pref=true;break;
             case P::RollIt:config.roll=!config.roll;pref=true;break;
             case P::VolumeIt:config.volume=!config.volume;checkAudio=0;pref=true;break;
@@ -353,7 +402,7 @@ struct App {
             if(LOWORD(lp)==HTCLIENT){
                 POINT pt=mousePoint();ScreenToClient(w,&pt);
                 int id=panel.at(vec(pt)/panel.dpi);
-                if(id==Panel::Field)SetCursor(config.pointerMode()?nullptr:arrow);
+                if(id==Panel::Field)SetCursor(panel.previewConfig(config).pointerMode()?nullptr:arrow);
                 else SetCursor(id?hand:arrow);
                 return TRUE;
             }
@@ -416,8 +465,10 @@ struct App {
             if(panel.tab==3){panel.game.engine.buttons=0;panel.game.engine.isDrag=false;panel.game.holding=false;}
             return 0;
         case WM_KEYDOWN:
+            if(wp==VK_F1){doPanel(Panel::Guide);return 0;}
             if(wp==VK_ESCAPE){
                 if(panel.tab==3&&panel.game.popup){panel.game.popup=false;panel.redraw();}
+                else if(panel.trial)doPanel(Panel::Guide);
                 else if(panel.editingMarker)doPanel(Panel::MarkerDone);
                 else hidePanel();
                 return 0;
@@ -454,20 +505,41 @@ struct App {
         return config.avoidText&&(editingButtons||space.protects(at)||
                (usableField(writing.s.box)&&PtInRect(&writing.s.box,point(at))));
     }
+    const MSG* dispatchedInput=nullptr;
+    double lastPacket=-1;
+    bool retryPressDpi=false;
+    void resolvePressDpi(){
+        if(!retryPressDpi)return;
+        retryPressDpi=false;
+        // A display may have been unavailable during a mode change.
+        // Retry once, only for the original position and before travel.
+        if(motion.buttons&&!motion.isDrag){
+            float dpi=monitor.pressDpi(point(motion.pressAt),false);
+            if(dpi)motion.pressScale=dpi;
+        }
+    }
     // Raw input and polling must follow the same decision. A selection
     // that starts inside the editor keeps its ownership until button-up,
     // including an excursion just outside the field during auto-scroll.
-    void mouseButton(double t,int bit,bool pressed,V at){
+    void mouseButton(double t,int bit,bool pressed,V at,bool expired=false){
+        if(bool((motion.buttons|editingButtons)&bit)==pressed)return;
+        bool click=bit==1&&!pressed&&!expired;
         bool inside=busyEditing(at);
         if(pressed&&inside)editingButtons|=bit;
         if(editingButtons&bit){
-            writing.mouseAction(t,bit==1&&!pressed,true);
+            writing.mouseAction(t,click,true);
             if(!pressed)editingButtons&=~bit;
             return;
         }
-        bool click=bit==1&&!pressed&&!motion.isDrag&&!motion.releaseMoved(at);
-        writing.mouseAction(t,click,inside);
-        motion.button(t,bit,pressed,at,monitor.dpi);
+        float dpi=monitor.dpi;
+        if(pressed&&!motion.buttons){
+            float atPress=monitor.pressDpi(point(at),redisplay);
+            retryPressDpi=atPress==0;
+            if(atPress)dpi=atPress;
+        }else resolvePressDpi();
+        if(expired)motion.releaseTap(t);
+        writing.mouseAction(t,click&&!motion.isDrag&&!motion.releaseMoved(at),inside);
+        motion.button(t,bit,pressed,at,dpi);
     }
     void wheel(double t,float delta,V at){
         bool inside=busyEditing(at);
@@ -486,22 +558,60 @@ struct App {
         if(!f&&!m.lLastX&&!m.lLastY&&!(m.usFlags&MOUSE_MOVE_ABSOLUTE))return;
         double t=now();
         if(!motion.lively(t)||(f&(RI_MOUSE_LEFT_BUTTON_DOWN|RI_MOUSE_RIGHT_BUTTON_DOWN|RI_MOUSE_MIDDLE_BUTTON_DOWN)))nextFrame=0;
-        if(!f)return;
-        POINT pt=mousePoint();
+        if(!f&&(!motion.buttons||motion.isDrag))return;
+        // MSG.pt and MSG.time describe this specific queued edge. Using
+        // the live cursor for every message loses a short drag or merges
+        // both presses of a double click after a stalled frame.
+        const MSG* msg=dispatchedInput;
+        if(msg&&HRAWINPUT(msg->lParam)!=h)msg=nullptr;
+        POINT pt=msg?msg->pt:mousePoint();
         if(inPanel(pt)||(panel.isOpen()&&GetCapture()==panel.window))return;
-        for(int i=0;i<3;i++){
-            if(f&(1<<(2*i)))mouseButton(t,1<<i,true,vec(pt));
-            if(f&(2<<(2*i)))mouseButton(t,1<<i,false,vec(pt));
+        DWORD tick=GetTickCount();
+        mousePacket(t,tick,msg?msg->time:tick,pt,f,static_cast<SHORT>(m.usButtonData));
+    }
+    void mousePacket(double arrival,DWORD tick,DWORD stamp,POINT pt,WORD f,SHORT delta){
+        // Tick times wrap at 32 bits and have coarser resolution than
+        // the animation clock. Never rewind a frame or reorder edges.
+        LONG delay=std::max<LONG>(0,LONG(tick-stamp));
+        double t=std::min(arrival,std::max({motion.t0,lastPacket,arrival-.001*delay}));
+        lastPacket=t;
+        // After a long interruption only releases are needed. Reconcile
+        // still-held buttons in the next live poll instead of replaying
+        // a burst of expired clicks and scrolls on top of another app.
+        bool recent=delay<=TapSequence::recoveryMs;
+        if(recent&&motion.buttons&&!motion.isDrag){
+            resolvePressDpi();
+            motion.checkDrag(t,vec(pt));
         }
-        if(f&(RI_MOUSE_WHEEL|RI_MOUSE_HWHEEL))wheel(t,static_cast<SHORT>(m.usButtonData),vec(pt));
+        for(int i=0;i<3;i++){
+            if(recent&&(f&(1<<(2*i))))mouseButton(t,1<<i,true,vec(pt));
+            if(f&(2<<(2*i)))mouseButton(t,1<<i,false,vec(pt),!recent);
+        }
+        if(recent&&(f&(RI_MOUSE_WHEEL|RI_MOUSE_HWHEEL)))wheel(t,delta,vec(pt));
+    }
+    void pollButtons(double t,V at,int observed){
+        int changed=observed^(motion.buttons|editingButtons);
+        if(!changed)return;
+        // Do not synthesize future edges ahead of pending reports when a
+        // high-rate mouse fills the message batch before the next paint.
+        MSG queued{};
+        if(raw&&PeekMessageW(&queued,ctrl,WM_INPUT,WM_INPUT,PM_NOREMOVE))return;
+        for(int bit:{1,2,4})if(changed&bit)mouseButton(t,bit,(observed&bit)!=0,at);
     }
     LRESULT mainMessage(HWND w,UINT msg,WPARAM wp,LPARAM lp){
-        if(taskbar&&msg==taskbar){notify(true);topDue=0;return 0;}
+        if(taskbar&&msg==taskbar){
+            hideLayers();notify(true);topDue=nextFrame=0;
+            if(!notified&&!blocked)showPanel();
+            return 0;
+        }
         switch(msg){
         case WM_INPUT:rawInput((HRAWINPUT)lp);break;
         case WM_REOPEN:
+#ifndef INKPAW_ORIGINAL
             if(wp==1)doPanel(Panel::Pet1+XiaoHei);
-            else showPanel();
+            else
+#endif
+                showPanel();
             return 0;
         case WM_HOTKEY:if(wp==1)togglePause();return 0;
         case WM_VOLUME_EVENT:
@@ -519,12 +629,17 @@ struct App {
         }
         case WM_DEVICECHANGE:checkAudio=now()+.8;return 0;
         case WM_DISPLAYCHANGE:case WM_SETTINGCHANGE:redisplay=true;nextFrame=0;break;
+        case WM_WTSSESSION_CHANGE:
+            if(wp==WTS_SESSION_LOCK||wp==WTS_SESSION_UNLOCK)systemPause(Locked,wp==WTS_SESSION_LOCK);
+            if(wp==WTS_CONSOLE_DISCONNECT||wp==WTS_REMOTE_DISCONNECT)systemPause(Disconnected,true);
+            if(wp==WTS_CONSOLE_CONNECT||wp==WTS_REMOTE_CONNECT)systemPause(Disconnected,false);
+            return 0;
         case WM_POWERBROADCAST:
-            if(wp==PBT_APMSUSPEND)hideLayers();
-            else if(wp==PBT_APMRESUMEAUTOMATIC){redisplay=true;nextFrame=0;checkAudio=0;}
+            if(wp==PBT_APMSUSPEND)systemPause(Sleeping,true);
+            else if(wp==PBT_APMRESUMEAUTOMATIC||wp==PBT_APMRESUMESUSPEND)systemPause(Sleeping,false);
             return TRUE;
-        case WM_QUERYENDSESSION:hideLayers();return TRUE;
-        case WM_ENDSESSION:if(wp)running=false;return 0;
+        case WM_QUERYENDSESSION:systemPause(Ending,true);return TRUE;
+        case WM_ENDSESSION:if(wp)running=false;else systemPause(Ending,false);return 0;
         case WM_CLOSE:case WM_QUIT_INK:hideLayers();running=false;return 0;
         }
         return DefWindowProcW(w,msg,wp,lp);
@@ -574,7 +689,7 @@ struct App {
         auto down=[](int key){return (GetAsyncKeyState(key)&0x8000)!=0;};
         bool ctrl=down(VK_CONTROL);
         bool excluded=ctrl&&(down(VK_MENU)||down(VK_LWIN)||down(VK_RWIN));
-        Shortcut action=shortcutKeys.update(ctrl,ctrl&&down(VK_SHIFT),excluded,down);
+        Shortcut action=shortcutKeys.update(ctrl,ctrl&&down(VK_SHIFT),excluded,down,config.disabledKeys);
         react(action,t,preview);
         // Even a sleeping pet should notice a short chord. Keep the
         // animation itself at its low idle rate until an actual press.
@@ -609,6 +724,7 @@ struct App {
     // Live input, the offscreen renderer and regression tests use the same
     // final path. Nothing may move the rendered body after foot placement.
     V advancePet(double t,V at,float size,float& zoom,bool loading,RECT zone,Pose& pose){
+        resolvePressDpi();
         const float requested=size;
         Monitor body=monitor;
         float logical=size/monitor.dpi;
@@ -675,12 +791,9 @@ struct App {
             motion.resume(t,vec(point));activeHz=30;return;
         }
         V at=vec(point);
-        for(int i=0;i<3;i++){
-            bool pressed=GetAsyncKeyState(i==0?VK_LBUTTON:i==1?VK_RBUTTON:VK_MBUTTON)<0;
-            if(bool((motion.buttons|editingButtons)&(1<<i))!=pressed){
-                mouseButton(t,1<<i,pressed,at);
-            }
-        }
+        int observed=(GetAsyncKeyState(VK_LBUTTON)<0?1:0)|
+                     (GetAsyncKeyState(VK_RBUTTON)<0?2:0)|(GetAsyncKeyState(VK_MBUTTON)<0?4:0);
+        pollButtons(t,at,observed);
         bool loading=(cursor.shape==wait||cursor.shape==busy)&&
                      (sample.shown()||t-cursor.missing<.15);
         float size=std::min(432.f,config.size*monitor.dpi);
@@ -731,7 +844,9 @@ struct App {
             int batch=0;
             while(batch++<128&&PeekMessageW(&msg,nullptr,0,0,PM_REMOVE)){
                 if(msg.message==WM_QUIT){running=false;break;}
+                if(msg.message==WM_INPUT&&msg.hwnd==ctrl)dispatchedInput=&msg;
                 TranslateMessage(&msg);DispatchMessageW(&msg);
+                dispatchedInput=nullptr;
                 if(!running)break;
             }
             if(!running)break;
@@ -751,6 +866,7 @@ struct App {
             if(watchKeys&&t>=nextKeys)checkShortcuts(t);
             if(!suspended()&&!isolated&&t>=nextFrame){
                 graphics(t);
+                stats.push(t,now()-t,pet.visible?activeHz:0);
                 schedule(nextFrame,t,std::max(1,activeHz));
             }
             bool view=panel.isOpen()&&(panel.playing||panel.tab==3);
@@ -758,7 +874,7 @@ struct App {
                 RECT area{0,rnd(57*panel.dpi),rnd(Panel::leftW*panel.dpi),rnd(409*panel.dpi)};
                 if(panel.tab==3){
                     int prev=panel.game.liveClip();
-                    panel.game.advance(t,config);
+                    panel.game.advance(t,panel.previewConfig(config));
                     if(panel.game.engine.wantSound){
                         play(panel.game.engine.sound);panel.game.engine.wantSound=false;
                     }

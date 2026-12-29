@@ -1,6 +1,8 @@
 #pragma once
 #include "rig.hpp"
+#ifndef INKPAW_ORIGINAL
 #include "xiaohei.hpp"
+#endif
 
 namespace ink {
 struct Style {
@@ -18,7 +20,9 @@ constexpr Coat coats[]={
     {0xe5a146,0xf8bf61,0xae642d,0xc8802c,0xffebc3,0x965422,0x37221d},
     {0xeaa454,0xf7b663,0xd17a40,0xe2924a,0xffefd0,0xffc8ae,0x9a4a3f},
     {0x909cac,0xacb8c9,0x677689,0x8a9bb3,0xecf1f4,0xf4bcca,0xa15c67},
+#ifndef INKPAW_ORIGINAL
     {0x1c1c1c,0x1c1c1c,0x141414,0x1c1c1c,0x1c1c1c,0x68ad54,0x010101}
+#endif
 };
 static_assert(std::size(coats)==PetCount);
 
@@ -317,7 +321,9 @@ struct Animal {
     }
     void paint(){
         drawShadow();
+#ifndef INKPAW_ORIGINAL
         if(type==XiaoHei){XiaoArt{b,r,p}.paint(style.outline);return;}
+#endif
         bool tailFront=(r.c<-.38f&&r.tuck<.3f)||(r.cat&&r.kneel>.43f);
         bool back=r.fc<-.37f&&r.kneel<.12f&&r.fall<.22f&&r.tuck<.23f;
         if(!tailFront)drawTail(false);

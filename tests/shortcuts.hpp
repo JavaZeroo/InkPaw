@@ -5,7 +5,7 @@ static int testPaperHandoff(){
     constexpr int w=256;
     std::vector<Color> before(w*w),after(w*w);
     int count=0;
-    for(float side:{-1.f,1.f})for(Pet kind:{Ink,XiaoHei,Rabbit})
+    for(float side:{-1.f,1.f})for(Pet kind:petOrder)
     for(double t:{.033,.16,.37,.52,.71,.92,1.91,2.64,2.75}){
         ShortcutPlayer player;
         player.play(Shortcut::Copy,0,side);

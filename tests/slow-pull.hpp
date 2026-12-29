@@ -1,4 +1,57 @@
 #pragma once
+// One pixel at a time, including frames without a new mouse report.
+// Cover both sides of the pull gait change as well as deep slow steps.
+static int testPullTransitions(){
+    struct Path {int hz;float speed;V start{-100,0};};
+    const Path cases[]={
+        {60,48,{640,180}},{120,48,{640,180}},{144,48},{240,48},{540,16},{540,48},
+        {30,-46},{90,46.4f},{120,-46.4f},{165,46.8f},{240,47.2f},{60,-51.2f},
+        {360,59.2f},{240,-60},{120,60.4f},{144,61.2f},{480,-62}
+    };
+    TractionMeter contacts;
+    int paths=0,frames=0,repeats=0,unsupported=0;
+    float minGap=10;
+    for(int pet=0;pet<PetCount;++pet)for(auto path:cases){
+        DesktopTrace d(path.start,path.speed<0?pi:0,40,1,Pet(pet));
+        d.app.monitor.hz=path.hz;
+        d.press(0,true);
+        contacts.start();
+        int first=-1,last=-1,landed=-1,steps[2]{};
+        bool held[2]{};
+        for(int j=0;j<=10*path.hz;++j){
+            double t=double(j)/path.hz;
+            d.at=vec(point(path.start+V{0,float(t)*path.speed}));
+            d.frame(t,{},false,&contacts);
+            if(first<0&&d.pose.gripping&&d.pose.drag>.999f)first=j;
+            bool steady=first>=0&&j>=first+path.hz;
+            for(int i=0;i<2;++i){
+                bool down=d.pose.ground.contact[i+2].support;
+                if(steady&&down&&!held[i]){
+                    if(i==last&&++repeats<=5)
+                        printf("Repeated landing: pet %d, %d Hz, %.2f px/s, %.5f s, leg %d.\n",
+                               pet,path.hz,path.speed,t,i);
+                    // A one-frame support swap can still alternate perfectly.
+                    if(landed>=0)minGap=std::min(minGap,float(j-landed)/path.hz);
+                    landed=j;last=i;++steps[i];
+                }
+                held[i]=down;
+            }
+            if(steady){
+                CHECK(d.pose.gripping&&d.pose.drag>.99f);
+                if(!held[0]&&!held[1])++unsupported;
+                ++frames;
+            }
+        }
+        CHECK(first>=0&&steps[0]>=2&&steps[1]>=2);
+        ++paths;
+    }
+    printf("Pull transitions: %d paths, %d steady frames, %d unsupported frames, %d repeated landings, shortest interval %.3f ms.\n",
+           paths,frames,unsupported,repeats,1000*minGap);
+    CHECK(minGap>=.5f/RunningGait::maxHz);
+    CHECK(!unsupported&&!repeats&&contacts.peak<.001f&&contacts.flatPeak<.001f);
+    return contacts.report("Pull transitions");
+}
+
 // Measure *every* sustained drag frame. Perfect locking by itself would
 // not catch feet that both become airborne on each 1-pixel report.
 static int testSlowPull(){
@@ -16,7 +69,7 @@ static int testSlowPull(){
             double t=double(j)/hz;
             V at=vec(point(a+forward(angle)*(float(t)*size*rate)));
             Pose p=f.sample(m,t,at,1,false,size,quickFollow);
-            V c=f.next(t,at,p,mon,size,XiaoHei);
+            V c=f.next(t,at,p,mon,size,releasePet(8));
             // The drag threshold can take several seconds to cross at
             // 2 px/s. Exclude any walking before the pickup actually begins.
             if(start<0&&p.gripping)start=j;
@@ -28,7 +81,7 @@ static int testSlowPull(){
             if(first<0&&p.gripping&&p.drag>.999f)first=j;
             bool settled=first>=0&&j>=first+hz;
             if(first>=0&&j>first+9*hz)break;
-            Rig r(p,XiaoHei);
+            Rig r(p,releasePet(8));
             int support=0;
             for(auto& l:r.feet)if(!l.front){
                 int i=int(l.side<0);
@@ -59,7 +112,7 @@ static int testSlowPull(){
     std::printf("Slow pull: %d paths, %d samples, %d unsupported frames, %d non-alternating steps, max displacement %.7f physical px, longest pickup flight %.2f ms.\n",
                 paths,samples,unsupported,repeats,maxSlip,maxAirMs);
     CHECK(!unsupported&&!repeats&&maxSlip<.001f&&maxAirMs<135.f);
-    return 0;
+    return testPullTransitions();
 }
 
 

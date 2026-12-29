@@ -113,11 +113,11 @@ struct Effects {
     }
     void fx(){
         if(p.load>.01f){
-            V a=r.type==XiaoHei?r.facePoint(r.fs*3.1f,-12.1f):r.facePoint(r.fs*4.72f,-5.28f);
+            V a=isGuestCat(r.type)?r.facePoint(r.fs*3.1f,-12.1f):r.facePoint(r.fs*4.72f,-5.28f);
             for(int i=0;i<9;i++){
                 float ang=tau*i/9;V dir=rot({1,0},ang+r.tilt);
                 float lum=1-fract(r.t*1.25f-float(i)/9);
-                Color col=(r.type==Ink||r.type==XiaoHei)?paper:ink;
+                Color col=(r.type==Ink||isGuestCat(r.type))?paper:ink;
                 b.line(a+dir*2.62f,a+dir*3.63f,.494f,.612f,col,p.load*(.15f+.85f*lum*lum),true);
             }
         }

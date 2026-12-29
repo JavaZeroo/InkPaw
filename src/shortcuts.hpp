@@ -27,11 +27,16 @@ inline constexpr std::array<Binding,8> shortcuts{{
 struct ShortcutKeys {
     unsigned held=0;
     template<class Down>
-    Shortcut update(bool ctrl,bool shift,bool excluded,Down down){
+    Shortcut update(bool ctrl,bool shift,bool excluded,Down down,unsigned disabled=0){
         if(!ctrl){held=0;return Shortcut::None;}
         unsigned mask=0;
-        for(unsigned i=0;i<shortcuts.size();++i)
-            if(down(shortcuts[i].key))mask|=1u<<i;
+        constexpr unsigned redo=1u<<5;
+        static_assert(shortcuts[5].action==Shortcut::Redo);
+        for(unsigned i=0;i<shortcuts.size();++i){
+            // Redo also uses Shift+Z. Latch Z even when only Redo is enabled.
+            bool shared=shortcuts[i].action==Shortcut::Undo&&!(disabled&redo);
+            if((shared||!(disabled&(1u<<i)))&&down(shortcuts[i].key))mask|=1u<<i;
+        }
         unsigned pressed=mask&~held;
         held=mask;
         // Latch ignored chords too, so releasing Alt or Shift cannot
@@ -39,8 +44,8 @@ struct ShortcutKeys {
         if(!pressed||excluded||(pressed&(pressed-1)))return Shortcut::None;
         for(unsigned i=0;i<shortcuts.size();++i)if(pressed&(1u<<i)){
             auto key=shortcuts[i].action;
-            if(shift)return key==Shortcut::Undo?Shortcut::Redo:Shortcut::None;
-            return key;
+            if(shift)return key==Shortcut::Undo&&!(disabled&redo)?Shortcut::Redo:Shortcut::None;
+            return disabled&(1u<<i)?Shortcut::None:key;
         }
         return Shortcut::None;
     }

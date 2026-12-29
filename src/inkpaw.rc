@@ -2,13 +2,19 @@
 #include <windows.h>
 1 RT_MANIFEST "src/app.manifest"
 1 ICON "assets/inkpaw.ico"
+201 RCDATA "LICENSE"
+#ifdef INKPAW_ORIGINAL
+202 RCDATA "docs/original-notice.txt"
+#else
+202 RCDATA "NOTICE.md"
 101 RCDATA "assets/call.wav"
 102 RCDATA "assets/purr.wav"
 103 RCDATA "assets/bark.wav"
 104 RCDATA "assets/squeak.wav"
+#endif
 1 VERSIONINFO
-FILEVERSION 1,14,0,0
-PRODUCTVERSION 1,14,0,0
+FILEVERSION 1,15,0,0
+PRODUCTVERSION 1,15,0,0
 FILEFLAGSMASK 0x3fL
 FILEFLAGS 0x0L
 FILEOS VOS_NT_WINDOWS32
@@ -21,9 +27,13 @@ BEGIN
         BEGIN
             VALUE "ProductName", "墨爪 InkPaw\0"
             VALUE "FileDescription", "墨爪 · 桌面宠物指针\0"
-            VALUE "FileVersion", "1.14.0\0"
-            VALUE "ProductVersion", "1.14.0\0"
+            VALUE "FileVersion", "1.15.0\0"
+            VALUE "ProductVersion", "1.15.0\0"
+#ifdef INKPAW_ORIGINAL
+            VALUE "OriginalFilename", "InkPaw-Original.exe\0"
+#else
             VALUE "OriginalFilename", "InkPaw.exe\0"
+#endif
             VALUE "InternalName", "InkPaw\0"
         END
     END

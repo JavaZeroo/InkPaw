@@ -241,7 +241,7 @@ static int testLandingAfterTap(){
 static int testRasterTraction(){
     int frames=0,locked=0,visible=0,relocations=0;
     float peak=0;
-    for(Pet kind:{Ink,XiaoHei})for(float size:{40.f,84.f,208.f})for(int pref:speedLimits)
+    for(Pet kind:{Ink,originalEdition?Tabby:releasePet(8)})for(float size:{40.f,84.f,208.f})for(int pref:speedLimits)
     for(int angle:{90,27,-90}){
         Monitor mon;mon.screen=mon.work={-6400,-4500,6400,4500};
         mon.dpi=size==84?1.5f:1.f;

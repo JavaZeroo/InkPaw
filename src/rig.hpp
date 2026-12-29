@@ -200,7 +200,7 @@ struct Rig {
         skull=mix(skull,{cat?8.2f:5.1f,-1,cat?21.12f:18.8f},tuck);
         skull=mix(skull,{3.92f,0,17.5f},fold);
 
-        if(type==XiaoHei){
+        if(isGuestCat(type)){
             // Orthographic proportions of the seated model sheet. Keep the
             // crown at the same height when the body turns its back.
             torsoWidth=10.08f;
@@ -214,7 +214,7 @@ struct Rig {
         // Neutral tracking and the optional head turn share the same
         // shoulder frame. Neither can move the torso or a planted paw.
         face=yaw+p.look+p.bank*.43f;
-        if(type==XiaoHei)face-=.098f*std::sin(2*face)*sm(0,.65f,c);
+        if(isGuestCat(type))face-=.098f*std::sin(2*face)*sm(0,.65f,c);
         else if(cat)face-=.334f*std::sin(2*face)*sm(.01f,.65f,c);
         else face-=.10f*std::sin(face);
         float nod=0;
@@ -259,7 +259,7 @@ struct Rig {
         headRad=(cat?16.13f:ham?13.2f:rab?11.6f:type==Pug?13.6f:type==Doxie?11.3f:12.5f);
         headTall=(cat?13.75f:ham?11.3f:rab?12.15f:type==Doxie?10.f:11.95f);
         if(cat)headRad*=1-.139f*fs*fs+.008f*kneel;
-        if(type==XiaoHei){
+        if(isGuestCat(type)){
             tilt-=.072f*s*idle+.018f*std::sin(t*pi);
             headRad=19.57f-1.61f*fs*fs;headTall=16.51f;
         }
@@ -304,7 +304,7 @@ struct Rig {
             lift=mix(lift,sole.lift,p.ground.weight);
         }
         l.pad.f+=1.21f*p.rebound*(front?1.f:0.f);
-        if(type==XiaoHei&&idle>0){
+        if(isGuestCat(type)&&idle>0){
             // Fold the paws underneath the chest on sitting. An actual
             // lift during the fold releases the preceding floor contact.
             float close=-s*side;
@@ -319,7 +319,7 @@ struct Rig {
             float height=(24.f-(front?12.07f:13.1f)+.337f*(x*c-lateral*s))/.948f;
             l.root=mix(l.root,{x,lateral,height},idle);
         }else l.pad.f=mix(l.pad.f,front?8.2f:-5.65f,idle);
-        if(cat&&front&&type!=XiaoHei){
+        if(cat&&front&&!isGuestCat(type)){
             // Set both wrists next to the haunches when sitting. The
             // foreshortened far paw remains a little higher than the other.
             l.pad.z+=idle*(1.16f-1.78f*s*side);
@@ -409,7 +409,7 @@ struct Rig {
                 // Keep the lifted pad just outside the shoulder in projection.
                 // A diagonal view shortens the gap between wrist and cheek.
                 float width=21.35f;
-                if(type==XiaoHei)width+=3.95f*sm(.05f,.36f,-side*s);
+                if(isGuestCat(type))width+=3.95f*sm(.05f,.36f,-side*s);
                 float dx=(-side*width-screen(raised).x)*rearTap;
                 raised=raised+Joint{dx*s,dx*c,(3.6f-2.65f*side*s)*rearTap};
             }
@@ -579,7 +579,7 @@ struct Rig {
         b=mix(b,{-16,0,8},tuck);
         u=mix(u,{-2,0,8},tuck);
         d=mix(d,{6,0,16},tuck);
-        if(type==XiaoHei){
+        if(isGuestCat(type)){
             // The long, round tail trails behind the hips. Keep its root
             // on the pelvis as the spine opens and the hind feet push.
             float free=(1-floor)*(1-tuck)*(1-stretch)*(1-dash);
@@ -598,7 +598,7 @@ struct Rig {
             tail[i]=screen(q);
             tailR[i]=rab?4.75f:ham?2.6f:mix(type==Golden?4.85f:3.24f,
                 type==Pug?2.12f:cat?1.33f:1.13f,k*k*.46f+.54f*k);
-            if(type==XiaoHei){
+            if(isGuestCat(type)){
                 tailR[i]=mix(1.78f,1.91f,sm(.58f,1,k));
                 // Sweep to the side instead of rising between the ears
                 // when the pointer travels straight up or down.

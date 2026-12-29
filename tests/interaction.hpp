@@ -468,7 +468,7 @@ static int testWorkModes(){
     app.doPanel(Panel::FadeText);app.doPanel(Panel::SleepEyes);
     CHECK(!app.config.fadeText&&!app.config.sleepLook);
     app.doPanel(Panel::Reset);
-    CHECK(app.config.pet==XiaoHei&&app.config.fadeText&&app.config.sleepLook&&app.config.dot.size==1);
+    CHECK(app.config.pet==defaultPet&&!app.config.mode&&app.config.fadeText&&app.config.sleepLook&&app.config.dot.size==1);
     std::puts("PASS: manual pause, presentation, precision overrides, shortcut opt-outs and two marker profiles.");
     return 0;
 }

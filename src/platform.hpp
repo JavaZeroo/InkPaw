@@ -89,7 +89,7 @@ struct Settings {
     }
     static Settings firstUse(){
         Settings cfg;
-        cfg.pet=XiaoHei;
+        cfg.pet=defaultPet;cfg.mode=0;
         return cfg;
     }
     int actualSpeed()const{return rnd(size*RunningGait::pace(maxSpeed,float(size)));}
@@ -105,14 +105,39 @@ struct Settings {
         if(FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData,0,nullptr,&directory)))return {};
         std::wstring dir=directory;CoTaskMemFree(directory);dir+=L"\\InkPaw";
         if(ensure&&!CreateDirectoryW(dir.c_str(),nullptr)&&GetLastError()!=ERROR_ALREADY_EXISTS)return {};
-        return dir+L"\\settings.ini";
+        return dir+(originalEdition?L"\\settings-original.ini":L"\\settings.ini");
+    }
+    static std::wstring source(){
+        auto path=file(false);
+        if(originalEdition&&!path.empty()&&GetFileAttributesW(path.c_str())==INVALID_FILE_ATTRIBUTES)
+            path=path.substr(0,path.find_last_of(L'\\')+1)+L"settings.ini";
+        return path;
+    }
+    static constexpr int schema=1;
+    static int version(const std::wstring& path){
+        return int(GetPrivateProfileIntW(L"InkPaw",L"SchemaVersion",0,path.c_str()));
+    }
+    static std::wstring snapshot(const std::wstring& path){return path+L".pre-1.15";}
+    static bool backup(const std::wstring& path){
+        if(path.empty())return false;
+        DWORD attributes=GetFileAttributesW(path.c_str());
+        if(attributes==INVALID_FILE_ATTRIBUTES)
+            return GetLastError()==ERROR_FILE_NOT_FOUND||GetLastError()==ERROR_PATH_NOT_FOUND;
+        int prior=version(path);
+        if(prior==schema)return true;
+        if(prior<0||prior>schema)return false; // leave a newer format intact
+        auto copy=snapshot(path);
+        auto temp=copy+L".tmp";
+        if(!CopyFileW(path.c_str(),temp.c_str(),FALSE))return false;
+        if(MoveFileExW(temp.c_str(),copy.c_str(),MOVEFILE_WRITE_THROUGH|MOVEFILE_REPLACE_EXISTING))return true;
+        DeleteFileW(temp.c_str());return false;
     }
     void load(const std::wstring& path=file(false)){
         if(path.empty())return;
         auto get=[&](const wchar_t* key,int fallback){
             return int(GetPrivateProfileIntW(L"InkPaw",key,fallback,path.c_str()));
         };
-        pet=std::clamp(get(L"Pet",pet),0,int(PetCount)-1);
+        pet=releasePet(get(L"Pet",pet));
         int v=get(L"Size",size);if(has(sizes,int(std::size(sizes)),v))size=v;
         v=get(L"Rate",rate);if(has(rates,int(std::size(rates)),v))rate=v;
         v=get(L"MaxSpeed",maxSpeed);
@@ -139,21 +164,22 @@ struct Settings {
         response=std::clamp(get(L"Response",response),0,int(std::size(responseNames))-1);
     }
     bool save(const std::wstring& path=file(true))const{
-        if(path.empty())return false;
+        if(!backup(path))return false;
         char data[720];
         int n=std::snprintf(data,sizeof(data),
-            "[InkPaw]\r\nPet=%d\r\nSize=%d\r\nRate=%d\r\nMarker=%d\r\nSleep=%d\r\nEyes=%d\r\n"
+            "[InkPaw]\r\nSchemaVersion=%d\r\nPet=%d\r\nSize=%d\r\nRate=%d\r\nMarker=%d\r\nSleep=%d\r\nEyes=%d\r\n"
             "Outline=%d\r\nShadow=%d\r\nSound=%d\r\nShake=%d\r\nVolume=%d\r\nHotkey=%d\r\nAvoidText=%d\r\nResponse=%d\r\nShortcuts=%d\r\nMaxSpeed=%d\r\nRoll=%d\r\n"
             "Precision=%d\r\nFadeText=%d\r\nSleepLook=%d\r\nDisabledKeys=%d\r\nDotSize=%d\r\nDotColor=%d\r\nPawSize=%d\r\nPawColor=%d\r\n",
-            pet,size,rate,mode,rest,iris,int(outline),int(shadow),int(sound),int(shake),int(volume),hotkey,int(avoidText),response,int(keyFx),maxSpeed,int(roll),
+            schema,pet,size,rate,mode,rest,iris,int(outline),int(shadow),int(sound),int(shake),int(volume),hotkey,int(avoidText),response,int(keyFx),maxSpeed,int(roll),
             int(precision),int(fadeText),int(sleepLook),disabledKeys,dot.size,dot.color,paw.size,paw.color);
+        if(n<=0||size_t(n)>=sizeof(data))return false;
         std::wstring tmp=path+L".new";
         HANDLE f=CreateFileW(tmp.c_str(),GENERIC_WRITE,0,nullptr,CREATE_ALWAYS,FILE_ATTRIBUTE_NORMAL,nullptr);
         if(f==INVALID_HANDLE_VALUE)return false;
         DWORD wrote=0;
-        bool ok=WriteFile(f,data,n,&wrote,nullptr)&&int(wrote)==n;
+        bool ok=WriteFile(f,data,n,&wrote,nullptr)&&int(wrote)==n&&FlushFileBuffers(f);
         CloseHandle(f);
-        if(ok&&MoveFileExW(tmp.c_str(),path.c_str(),MOVEFILE_REPLACE_EXISTING))return true;
+        if(ok&&MoveFileExW(tmp.c_str(),path.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH))return true;
         DeleteFileW(tmp.c_str());return false;
     }
 };
@@ -163,15 +189,27 @@ struct Monitor {
     RECT screen{0,0,1920,1080},work=screen;
     float dpi=1;
     int hz=60;
+    static float readDpi(HMONITOR display){
+        UINT x=96,y=96;
+        if(!display||FAILED(GetDpiForMonitor(display,MDT_EFFECTIVE_DPI,&x,&y)))return 0;
+        return std::clamp(float(x)/96.f,1.f,5.f);
+    }
+    // A button message may precede the paint that notices a monitor
+    // crossing. Its hit-test scale belongs to the press location, not
+    // to the previous paint or the gradually resizing skeleton.
+    float pressDpi(POINT at,bool refresh)const{
+        if(!refresh&&PtInRect(&screen,at))return dpi;
+        if(!which)return 0;
+        return readDpi(MonitorFromPoint(at,MONITOR_DEFAULTTONEAREST));
+    }
     bool update(POINT pt,bool force=false){
         HMONITOR next=MonitorFromPoint(pt,MONITOR_DEFAULTTONEAREST);
         if(which==next&&!force)return false;
         MONITORINFOEXW info{};info.cbSize=sizeof(info);
         if(!GetMonitorInfoW(next,&info))return false;
         which=next;screen=info.rcMonitor;work=info.rcWork;
-        UINT x=96,y=96;
-        if(FAILED(GetDpiForMonitor(next,MDT_EFFECTIVE_DPI,&x,&y)))x=GetDpiForSystem();
-        dpi=std::clamp(float(x)/96.f,1.f,5.f);
+        dpi=readDpi(next);
+        if(!dpi)dpi=std::clamp(float(GetDpiForSystem())/96.f,1.f,5.f);
         DEVMODEW mode{};mode.dmSize=sizeof(mode);
         hz=60;
         if(EnumDisplaySettingsW(info.szDevice,ENUM_CURRENT_SETTINGS,&mode)&&mode.dmDisplayFrequency>=24)
@@ -280,7 +318,7 @@ struct AudioCue {
         int i=cue(pet,which);
         if(audio[i])PlaySoundW(audio[i],nullptr,SND_ASYNC|SND_MEMORY|SND_NODEFAULT);
     }
-    void stop(){PlaySoundW(nullptr,nullptr,0);}
+    void stop(){if constexpr(hasPetSounds)PlaySoundW(nullptr,nullptr,0);}
 };
 
 // Only endpoint volume changes are observed. No microphone, keyboard hook or audio capture.

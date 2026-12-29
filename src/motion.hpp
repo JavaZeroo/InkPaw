@@ -90,13 +90,48 @@ enum Clip : int { Idle,Walk,Run,Sit,Loading,Lie,Sleep,Wake,Left,Right,Both,Dizzy
 constexpr float lengths[ClipCount]={4,.72f,.44f,4,3.2f,2.1f,3.6f,2.8f,.42f,.42f,.52f,3.6f,2.6f,2.8f,1.1f,.64f,2.8f};
 constexpr int frames[ClipCount]={32,16,12,32,32,32,32,42,16,16,20,48,40,24,28,24,24};
 constexpr const wchar_t* clipNames[ClipCount]={L"待机",L"走路",L"奔跑",L"坐下",L"加载",L"趴下",L"睡觉",L"醒来",L"左爪",L"右爪",L"双爪",L"晕倒",L"呼噜",L"伸懒腰",L"叫声",L"翻滚",L"拖拽"};
-// Pet values are stored in settings.ini. Group the cats in the UI without
-// moving any of the original eight values.
-enum Pet : int { Ink,Tabby,Brown,Pug,Doxie,Golden,Hamster,Rabbit,XiaoHei,PetCount };
-constexpr bool isCat(int pet){return pet==Ink||pet==Tabby||pet==XiaoHei;}
-constexpr Pet petOrder[]={Ink,Tabby,XiaoHei,Brown,Pug,Doxie,Golden,Hamster,Rabbit};
+// These IDs are persisted. Never reuse ID 8 in an edition without the guest.
+enum Pet : int {
+    Ink=0,Tabby=1,Brown=2,Pug=3,Doxie=4,Golden=5,Hamster=6,Rabbit=7,
+#ifndef INKPAW_ORIGINAL
+    XiaoHei=8,
+#endif
+    PetCount
+};
+constexpr Pet defaultPet=Ink;
+#ifdef INKPAW_ORIGINAL
+constexpr bool originalEdition=true;
+constexpr bool isGuestCat(int){return false;}
+#else
+constexpr bool originalEdition=false;
+constexpr bool isGuestCat(int id){return id==XiaoHei;}
+#endif
+constexpr bool hasPetSounds=!originalEdition;
+constexpr bool isCat(int pet){return pet==Ink||pet==Tabby||isGuestCat(pet);}
+constexpr Pet petOrder[]={
+    Ink,Tabby,
+#ifndef INKPAW_ORIGINAL
+    XiaoHei,
+#endif
+    Brown,Pug,Doxie,Golden,Hamster,Rabbit
+};
+constexpr const wchar_t* petNames[]={
+    L"黑猫",L"橘猫",L"小棕狗",L"巴哥",L"腊肠犬",L"金毛",L"仓鼠",L"灰兔",
+#ifndef INKPAW_ORIGINAL
+    L"罗小黑",
+#endif
+};
+constexpr Pet releasePet(int id){
+    for(Pet pet:petOrder)if(id==pet)return pet;
+    return defaultPet;
+}
+constexpr int catCount(){
+    int count=0;
+    for(Pet pet:petOrder)if(isCat(pet))++count;
+    return count;
+}
 static_assert(std::size(petOrder)==PetCount);
-constexpr const wchar_t* petNames[PetCount]={L"黑猫",L"橘猫",L"小棕狗",L"巴哥",L"腊肠犬",L"金毛",L"仓鼠",L"灰兔",L"罗小黑"};
+static_assert(std::size(petNames)==PetCount);
 
 // Blend from the actual point in the previous stroke on a quick double
 // click or when a tap becomes a drag. No queue and no frame-zero reset.
@@ -139,6 +174,7 @@ struct Tap {
 // the stroke being drawn and at most two short rebounds. New input can
 // replace a future rebound but cannot build a backlog after the user stops.
 struct TapSequence {
+    static constexpr int recoveryMs=280;
     struct Frame { Tap pose{}; V target{}; };
     struct Beat {
         double begin=-100;
@@ -193,12 +229,24 @@ struct TapSequence {
         // Leave a full display interval on the previous contact, even
         // on a 30 Hz desktop. Never stretch a stroke to cover a stall.
         double next=std::max(t,prev.begin+(prev.quick?landing:contact(clip,rear))+dwell);
-        if(count==int(beats.size())||next>t+(prev.quick?.134:.17)){
+        // A complete pair can arrive with identical timestamps. Reserve
+        // room for the first landing even for the longer two-paw stroke.
+        bool firstPair=count==1&&!prev.quick;
+        if(count==int(beats.size())||(!firstPair&&next>t+.134)){
             if(prev.begin>t)prev.to=at;
             return;
         }
         Frame base=frame(next,clip,rear);
         beats[count++]={next,base,at,true};
+    }
+    void recoverPair(double now,double painted){
+        // Both presses arrived during one stall. Start partway through
+        // the lift, before either impact. Never replay a visible stroke,
+        // lengthen a chain or change the time of the actual input.
+        if(count!=2||beats[0].quick||beats[0].begin<=painted)return;
+        double age=now-beats[0].begin;
+        if(age<=.060||age>recoveryMs*.001)return;
+        for(int i=0;i<2;++i)beats[i].begin+=age-.045;
     }
 };
 
@@ -821,7 +869,10 @@ struct Motion {
                 TapSequence::Frame prior=tapFrame(t);
                 Clip next=(buttons&4)||(buttons&3)==3?Both:((buttons&1)?Left:Right);
                 bool repeat=next==strike&&t-clicked<.27&&prior.pose.paw>.02f;
-                bool close=repeat&&buttons==bit&&joined<0&&taps.count&&
+                // A second complete press before the first paint still
+                // counts, even when timestamp resolution hides its gap.
+                bool waiting=newPress&&next==strike&&t-clicked<.27;
+                bool close=(repeat||waiting)&&buttons==bit&&joined<0&&taps.count&&
                            (at-clickedAt).len()<=3.f*dpi+.51f;
                 if(close)taps.repeat(t,at,strike,rearStrike(std::cos(angle)));
                 else taps.start(t,at,prior,repeat&&prior.pose.lift<.55f);
@@ -834,7 +885,7 @@ struct Motion {
         }else{
             if(!(buttons&bit))return;
             // Button-up can arrive before we ever saw the drag in update().
-            if(buttons==bit&&!isDrag&&releaseMoved(at))releaseTap(t);
+            if(!isDrag)checkDrag(t,at);
             buttons&=~bit;
             if(!buttons){
                 if(isDrag){clicked=joined=-100;finishingStep=false;holdHeading();}
@@ -906,6 +957,7 @@ struct Motion {
         if(!initialized)start(t,at);
         if(busy&&!wasBusy)holdHeading();
         wasBusy=busy;
+        if(newPress)taps.recoverPair(t,t0);
         float dt=std::clamp(float(t-t0),.00001f,.08f);t0=t;
         taps.dwell=std::clamp(dt*1.04f,.018f,.036f);
         V priorPoint=prev,delta=(at-priorPoint)/scale;prev=at;
@@ -965,11 +1017,10 @@ struct Motion {
             resetAim(at);gesture.reset();gentleDue=-100;
             active(t);lastMove=t;
         }
+        if(buttons&&!isDrag)checkDrag(t,at);
         if(d>.0001f){
             lastSample=t;
-            if(buttons){
-                checkDrag(t,at);
-            }else if(allowShake&&t>cool&&!performing(t)){
+            if(!buttons&&allowShake&&t>cool&&!performing(t)){
                 if(d>700)gesture.reset();
                 int strength=gesture.update(t,at,scale);
                 if(strength==2)shake(t,Dizzy);

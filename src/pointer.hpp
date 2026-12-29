@@ -40,31 +40,38 @@ struct Magnifier {
     }
     ~Magnifier(){conceal(false);if(active)finish();if(dll)FreeLibrary(dll);}
 };
+constexpr bool heartbeatFresh(ULONGLONG tick,ULONGLONG latest){
+    return tick-latest<820;
+}
+template<class Cursor>
+inline void cursorLoop(Cursor& mag,HANDLE parent,HANDLE event,CursorState* data){
+    HANDLE waits[]={parent,event};
+    if(!mag.prepare())InterlockedExchange(&data->actual,-1);
+    else{
+        InterlockedExchange(&data->actual,1);
+        for(;;){
+            DWORD status=WaitForMultipleObjects(2,waits,FALSE,mag.hidden?180:INFINITE);
+            if(status==WAIT_OBJECT_0||status==WAIT_FAILED||data->stop)break;
+            const LONG64 latest=InterlockedCompareExchange64(&data->beat,0,0);
+            bool need=data->wantHidden!=0&&heartbeatFresh(GetTickCount64(),ULONGLONG(latest));
+            if(!mag.conceal(need)){
+                if(!need){mag.show(TRUE);mag.hidden=false;}
+                InterlockedExchange(&data->actual,-1);
+                break;
+            }
+            InterlockedExchange(&data->actual,mag.hidden?2:1);
+        }
+        if(mag.conceal(false))InterlockedExchange(&data->actual,1);
+    }
+}
 inline int watchCursor(HANDLE parent,HANDLE memory,HANDLE event){
     if(!parent||!memory||!event)return 2;
     if(GetProcessId(parent)==0||WaitForSingleObject(parent,0)!=WAIT_TIMEOUT)return 2;
     auto data=static_cast<CursorState*>(MapViewOfFile(memory,FILE_MAP_WRITE,0,0,sizeof(CursorState)));
     if(!data)return 3;
-    HANDLE waits[]={parent,event};
     {
         Magnifier mag;
-        if(!mag.prepare())InterlockedExchange(&data->actual,-1);
-        else{
-            InterlockedExchange(&data->actual,1);
-            for(;;){
-                DWORD status=WaitForMultipleObjects(2,waits,FALSE,mag.hidden?180:INFINITE);
-                if(status==WAIT_OBJECT_0||status==WAIT_FAILED||data->stop)break;
-                const LONG64 latest=InterlockedCompareExchange64(&data->beat,0,0);
-                bool need=data->wantHidden!=0&&GetTickCount64()-ULONGLONG(latest)<820;
-                if(!mag.conceal(need)){
-                    if(!need){mag.show(TRUE);mag.hidden=false;}
-                    InterlockedExchange(&data->actual,-1);
-                    break;
-                }
-                InterlockedExchange(&data->actual,mag.hidden?2:1);
-            }
-            mag.conceal(false);
-        }
+        cursorLoop(mag,parent,event,data);
     }
     UnmapViewOfFile(data);
     CloseHandle(event);CloseHandle(memory);CloseHandle(parent);
@@ -74,6 +81,7 @@ struct PointerGuard {
     HANDLE child=nullptr,event=nullptr,memory=nullptr;
     CursorState* data=nullptr;
     bool failed=false;
+    ULONGLONG awaiting=0;
     bool launch(){
         if(failed)return false;
         if(data)return true;
@@ -118,18 +126,36 @@ struct PointerGuard {
         if(data->actual<0||WaitForSingleObject(child,0)!=WAIT_TIMEOUT){
             failed=true;close();return !hide;
         }
-        if(hide)InterlockedExchange64(&data->beat,LONG64(GetTickCount64()));
+        ULONGLONG tick=GetTickCount64();
+        if(data->actual==(hide?2:1))awaiting=0;
+        else if(!awaiting||bool(data->wantHidden)!=hide)awaiting=tick;
+        else if(tick-awaiting>900){
+            failed=true;close();return !hide;
+        }
+        if(hide)InterlockedExchange64(&data->beat,LONG64(tick));
         LONG old=InterlockedExchange(&data->wantHidden,hide?1:0);
         if(old!=LONG(hide)||(hide&&data->actual==1))SetEvent(event);
         return !hide||!failed;
     }
     void close(){
         if(data&&event){InterlockedExchange(&data->stop,1);SetEvent(event);}
-        if(child){WaitForSingleObject(child,1500);CloseHandle(child);}
+        if(child){
+            bool requested=data&&(data->wantHidden||data->actual==2);
+            bool stopped=WaitForSingleObject(child,requested?320:900)==WAIT_OBJECT_0;
+            // A killed or hung helper cannot acknowledge a restore request.
+            // Never modify cursor visibility for a system-pointer session.
+            DWORD code=0;
+            bool clean=stopped&&GetExitCodeProcess(child,&code)&&code==0;
+            if(requested&&(!clean||data->actual!=1)){
+                Magnifier emergency;
+                if(emergency.prepare())emergency.show(TRUE);
+            }
+            CloseHandle(child);
+        }
         if(data)UnmapViewOfFile(data);
         if(memory)CloseHandle(memory);
         if(event)CloseHandle(event);
-        child=memory=event=nullptr;data=nullptr;
+        child=memory=event=nullptr;data=nullptr;awaiting=0;
     }
     ~PointerGuard(){close();}
 };
@@ -338,7 +364,7 @@ struct Follow {
         float half=0,up=0,down=0;
         if(bounds==Enclosed){
             bool cat=isCat(kind);
-            float side=kind==Doxie?47.f:kind==XiaoHei?45.5f:cat?41.5f:43.f;
+            float side=kind==Doxie?47.f:isGuestCat(kind)?45.5f:cat?41.5f:43.f;
             half=std::max({side,mix(side,cat?57.f:56.f,pose.run),
                 mix(side,55.f,pose.say),mix(side,54.f,pose.fall)});
             up=cat?std::max({54.f,47.f+8.f*pose.hearts,46.f+18.f*sm(0,.76f,pose.say)})

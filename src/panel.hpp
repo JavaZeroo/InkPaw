@@ -74,7 +74,8 @@ struct Panel {
               Clip1=50,Dir1=70,Slow1=80,Bones=84,Rate1=90,Rest1=100,Feel1=106,
               Sounds=110,ShakeIt,VolumeIt,Reset,Pause,Exit,Hide,AvoidText,RollIt,Key1=120,Field=130,Play1=140,KeyFx=159,Shortcut1=160,Speed1=172,Slower=176,Faster,
               FadeText=180,SleepEyes,MarkerEdit,MarkerDone,EditDot,EditPaw,MarkerReset,
-              Work1=190,MarkSize1=195,MarkColor1=200,KeyToggle1=210 };
+              Work1=190,MarkSize1=195,MarkColor1=200,KeyToggle1=210,
+              Guide=220,TryDot,TryPaw,ApplyTrial,RestoreArrow,Privacy,Report,License,Credits,Feedback,Continue };
     struct Hit {int id;Box box;};
     static constexpr int tracks[]={Idle,Walk,Run,Sit,Loading,Lie,Sleep,Wake,Left,Right,Both,Dizzy,Purr,Stretch,Call,Roll};
     std::vector<Hit> hits;
@@ -87,7 +88,11 @@ struct Panel {
     Artist mini,iconArtist;
     float dpi=1,angle=-pi*.25f,speed=1,seconds=0;
     Clip clip=Walk;
-    int selectedKey=0,editingMarker=0;
+    int selectedKey=0,editingMarker=0,trial=0;
+    Settings previewConfig(Settings cfg)const{
+        if(tab==3&&trial){cfg.mode=trial;cfg.precision=false;}
+        return cfg;
+    }
     bool presenting=false;
     float keySeconds=0;
     bool keyPage()const{return tab==4;}
@@ -218,7 +223,7 @@ struct Panel {
         }
         wchar_t tip[96]{};
         if(hotkeyFailed)wcscpy(tip,L"快捷键已占用，可在偏好设置中切换");
-        else if(hover==Work1+1)wcscpy(tip,L"使用系统指针，静音，减少动作干扰");
+        else if(hover==Work1+1)wcscpy(tip,hasPetSounds?L"使用系统指针，静音，减少动作干扰":L"使用系统指针，减少动作干扰");
         else if(hover==Work1+2)wcscpy(tip,L"暂时收起宠物，保留系统指针");
         else if(hover==Work1)wcscpy(tip,L"恢复你选择的指针和动作");
         else if(!config.hotkey)wcscpy(tip,L"右键托盘图标也可切换模式");
@@ -268,7 +273,8 @@ struct Panel {
         for(int item=0;item<PetCount;++item){
             Pet i=petOrder[item];
             bool cat=isCat(i);
-            Box box=cat?Box{310.f+145*item,78,135,79}:Box{310.f+72*(item-3),167,65,79};
+            constexpr float step=435.f/catCount();
+            Box box=cat?Box{310.f+step*item,78,step-10,79}:Box{310.f+72*(item-catCount()),167,65,79};
             int id=Pet1+i;bool on=config.pet==i;
             link(id,box);
             a.fill(box,on?0xfff0cf:hover==id?0xf0eee8:0xf6f5f2,13,on?0xf4af2f:0,1.72f);
@@ -278,7 +284,7 @@ struct Panel {
                 a.line(box.x+box.w-13.5f,box.y+15.1f,box.x+box.w-9.68f,box.y+10.8f,graphite,1.4f);
             }
             if(thumb.resize(140,124)){
-                Pose pose=i==XiaoHei?sample(Sit,0,0):sample(Idle,.64f,-.54f);
+                Pose pose=isGuestCat(i)?sample(Sit,0,0):sample(Idle,.64f,-.54f);
                 mini.paint(thumb.pixels,140,124,cat?78.f:86.f,{70,cat?72.f:61.f},pose,
                            {i,true,true,irises[config.iris]});
                 float w=cat?70.f:62.f;
@@ -322,9 +328,11 @@ struct Panel {
                 a.disk(x,439,10,irises[i]);a.ring(x,439,9.75f,tint(irises[i],graphite,.14f));
                 if(hover==Eyes1+i)a.disk(x,439,2.45f,graphite);
             }
+#ifndef INKPAW_ORIGINAL
         }else if(config.pet==XiaoHei){
             a.label(L"眼睛颜色",{309,426,148,28},14);
             a.label(L"罗小黑使用白眼黑瞳",{460,426,272,28},13,quiet,false,2);
+#endif
         }else a.label(L"眼睛颜色随宠物变化，可单独设置黑猫的眼睛。",{309,422,426,32},12,quiet);
     }
     void actions(Painter& a,const Settings& config){
@@ -417,7 +425,9 @@ struct Panel {
             button(a,Rest1+i,{311+72.f*i,228,65,29},sleepNames[i],sleeps[i]==config.rest,13);
         toggle(a,AvoidText,{309,261,200,30},L"编辑时让开文字",config.avoidText);
         toggle(a,FadeText,{548,261,186,30},L"让开时先变淡",config.fadeText);
-        toggle(a,Sounds,{309,291,425,30},config.precision?L"宠物音效（精细操作时静音）":L"宠物音效",config.sound);
+        if constexpr(hasPetSounds)
+            toggle(a,Sounds,{309,291,425,30},config.precision?L"宠物音效（精细操作时静音）":L"宠物音效",config.sound);
+        else a.label(L"此版本不含音效，音量变化仅触发动作。",{309,291,425,30},13,quiet);
         toggle(a,VolumeIt,{309,321,425,30},volumeFailed&&config.volume?L"调音量时回应（未检测到输出设备）":L"调节系统音量时回应",config.volume);
         toggle(a,ShakeIt,{309,351,230,30},L"轻摇冒爱心，重摇摔倒",config.shake);
         toggle(a,RollIt,{565,351,169,30},L"滚动时翻身",config.roll);
@@ -427,7 +437,7 @@ struct Panel {
         button(a,Key1+2,{582,384,153,31},keyNames[2],config.hotkey==2,13);
         link(Reset,{306,422,108,33});a.label(L"恢复默认设置",{308,422,135,32},13,hover==Reset?graphite:0x82612c);
         if(hotkeyFailed)a.label(L"组合键已占用，请换一组或用托盘菜单暂停。",{420,422,317,32},12,0x995421,false,2);
-        else a.label(L"InkPaw  1.14.0",{564,422,173,32},12,quiet,false,2);
+        else a.label(L"InkPaw  1.15.0",{564,422,173,32},12,quiet,false,2);
     }
     void playgroundBase(Painter& a,const Settings& config,bool paused){
         a.label(L"墨爪",{22,13,65,38},23,graphite,true);
@@ -520,6 +530,25 @@ struct Panel {
                           thumb.dc,0,0,152,141,blend);
         }
     }
+    void guide(Painter& a,const Settings& cfg){
+        a.label(cfg.pointerMode()?L"认识你的桌面伙伴":L"从系统指针开始",{310,78,333,36},22,graphite,true);
+        a.label(L"1.15.0",{637,82,98,28},13,quiet,false,2);
+        a.label(L"在试玩场试用新指针，选择「应用到桌面」后才会切换。",{311,115,430,26},14,quiet);
+        button(a,TryDot,{310,154,133,40},L"试试圆点");
+        button(a,TryPaw,{453,154,133,40},L"试试爪印");
+        button(a,RestoreArrow,{596,154,139,40},L"恢复系统指针",cfg.mode==0);
+        a.fill({310,212,426,103},0xfff5df,13);
+        a.label(L"关闭窗口会收起到托盘",{325,219,385,28},15,graphite,true);
+        a.label(L"右键托盘图标可暂停、恢复指针或退出。",{325,247,405,24},14,graphite);
+        a.label(hotkeyFailed?L"暂停热键已被占用，请用下方按钮或在偏好里更换。":
+                L"按 Tab 选择，Enter 确认，F1 返回这里。",{325,272,405,26},13,hotkeyFailed?0xab4618:quiet);
+        button(a,Privacy,{310,332,129,34},L"隐私与兼容性",false,13);
+        button(a,Report,{451,332,132,34},L"预览诊断报告",false,13);
+        button(a,Feedback,{595,332,141,34},L"去 GitHub 反馈",false,13);
+        button(a,License,{310,391,91,40},L"开源许可",false,13);
+        button(a,Credits,{410,391,91,40},L"致谢",false,13);
+        button(a,Continue,{565,391,171,40},L"继续使用当前指针",true);
+    }
     void background(const Settings& config,bool paused){
         hits.clear();
         Painter a(base.dc,dpi);
@@ -539,13 +568,21 @@ struct Panel {
         else if(tab==1)actions(a,config);
         else if(tab==2)preferences(a,config);
         else if(keyPage())shortcutPanel(a,config);
+        else if(tab==5)guide(a,config);
         else playgroundBase(a,config,paused);
         line(a,466);
-        if(tab==3)a.label(game.loading?L"加载中，移动鼠标试试。再点「加载」可关闭。":
-                         L"点击「音量」试听，不会改变系统音量。",{19,480,283,40},12,quiet);
+        if(tab==3&&trial){
+            button(a,Guide,{13,481,98,39},L"返回");
+            button(a,ApplyTrial,{121,481,156,39},trial==1?L"应用圆点到桌面":L"应用爪印到桌面",true);
+        }else if(tab==3)a.label(game.loading?L"加载中，移动鼠标试试。再点「加载」可关闭。":
+                         L"试试「音量」动作，不会改变系统音量。",{19,480,283,40},12,quiet);
         link(Exit,{307,480,89,40});
         a.label(L"退出程序",{308,480,90,40},14,hover==Exit?0xad472a:quiet);
         if(saveFailed)a.label(L"未能保存设置",{399,480,106,40},12,0xac4221);
+        else if(tab!=5&&!trial){
+            link(Guide,{395,480,100,40});
+            a.label(L"帮助与隐私",{395,480,100,40},13,hover==Guide?graphite:quiet,false,1);
+        }
         button(a,Pause,{501,481,103,39},presenting?L"结束演示":paused?L"继续跟随":L"暂停跟随");
         link(Hide,{616,481,119,39});
         a.fill({616,481,119,39},hover==Hide?0x47423c:graphite,10);

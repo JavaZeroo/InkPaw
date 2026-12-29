@@ -8,6 +8,8 @@ using namespace ink;
 #include "traction.hpp"
 #include "xiaohei.hpp"
 #include "daily.hpp"
+#include "input115.hpp"
+#include "support115.hpp"
 #include "backtap.hpp"
 #include "held-route.hpp"
 #include "slow-pull.hpp"
@@ -413,6 +415,8 @@ static int testStationaryActions(){
     return 0;
 }
 static int systemtest(bool testPointer){
+    CHECK(testInput115()==0);
+    CHECK(testSupport115()==0);
     CHECK(testTapCadence()==0);
     CHECK(testTapInterruptions()==0);
     CHECK(testMixedInput()==0);
@@ -705,7 +709,7 @@ static int systemtest(bool testPointer){
     for(int key:{2,0,1,2}){
         app.doPanel(Panel::Key1+key);CHECK(app.config.hotkey==key);
     }
-    app.doPanel(Panel::Reset);CHECK(app.config.pet==XiaoHei&&app.config.rate==0&&app.config.hotkey==1&&app.config.avoidText);
+    app.doPanel(Panel::Reset);CHECK(app.config.pet==defaultPet&&!app.config.mode&&app.config.rate==0&&app.config.hotkey==1&&app.config.avoidText);
     std::puts("PASS: settings, pause and restore");
     return 0;
 }

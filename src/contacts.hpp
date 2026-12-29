@@ -22,6 +22,7 @@ struct HaulSteps {
             float v=velocity.len();
             speed=mix(speed,v/56,ease(dt,.065f));
             V axis=velocity/std::max(.001f,v);
+            bool slowing=!careful&&speed<1.16f&&weight<=0;
             if(speed>1.51f)careful=false;
             if(speed<1.16f)careful=true;
             float target=careful&&p.drag>.965f?1.f:0.f;
@@ -30,6 +31,14 @@ struct HaulSteps {
             if(weight<=0){moving=-1;distance=0;quiet=1;toes[0]=toes[1]={};return;}
             float scale=1-.32f*axis.y*axis.y;
             float length=std::min(26.f,8.75f+19.f*(1-std::exp(-1.85f*speed))+4.5f*speed)*scale;
+            // On the way down through the speed gate, inherit the trailing
+            // foot and wait for a real report. An empty frame here used to
+            // start a stationary collection in the middle of a stride.
+            if(slowing){
+                quiet=0;
+                next=p.ground.rear[0].local.dot(axis)<p.ground.rear[1].local.dot(axis)?0:1;
+                distance=.5f*length;
+            }
             if(confirmed){
                 // At very low speed a single pixel can take half a second.
                 // Keep the rear stance until the next report is overdue.
@@ -98,6 +107,7 @@ struct HaulSteps {
         }
     } careful;
     float phase=0,pace=0,pounce=0,closing=0;
+    float swayLag=0,stance=.55f,stepHeight=3.6f,stepLength=.44f;
     V axis{},filtered{};float pending=0;
     void advance(float dt,V travel,Pet kind,Pose& p){
         float distance=travel.len();
@@ -121,26 +131,54 @@ struct HaulSteps {
         pending-=advance;
         phase=fract(phase+advance);
         float vertical=axis.y*axis.y;
-        float duty=std::min(.55f,.31f*(1-.42f*vertical)/stride);
-        duty=std::max(duty,std::min(.55f,1.06f*advance));
-        p.pullPhase=phase;
+        // A missing integer report lets the pace filter decay while the
+        // paw is motionless. Keep the arc fixed on those frames. When the
+        // phase advances, its toe-off boundary must move more slowly so
+        // it can never catch a paw that has already started to lift.
+        if(advance>.0001f){
+            float duty=std::min(.55f,.31f*(1-.42f*vertical)/stride);
+            duty=std::max(duty,std::min(.55f,1.06f*advance));
+            // Overlap the two supports as long as the leg can reach.
+            // 0.235 of a body length is about 19.5 units on either
+            // side of the hip in the most foreshortened projection.
+            duty=std::max(duty,std::min(.5f,.235f/stride));
+            stance=std::clamp(duty,stance-.55f*advance,stance+.55f*advance);
+            stepHeight=mix(3.6f,6.8f,sm(0,2.5f,pace));
+            stepLength=stride;
+        }
         p.pull=p.drag*sm(.018f,.56f,pace);
         p.ground.hauling=true;
         for(int j=0;j<2;++j){
             float u=fract(phase+.5f*j);
-            float q=sat((u-duty)/(1-duty));
+            float q=sat((u-stance)/(1-stance));
             float fold=1-2*q;
             float bow=mix(.65f,.08f,vertical);
             float swing=q*(1-q)*fold*mix(bow,1.f,fold*fold*fold*fold);
-            float x=u<=duty?.5f*duty-u:duty*(sm(0,1,q)-.5f)-(1-duty)*swing;
+            float x=u<=stance?.5f*stance-u:stance*(sm(0,1,q)-.5f)-(1-stance)*swing;
             float z=std::sin(pi*q);
-            float lift=z*(.54f+.46f*z)*legScale(kind)*mix(3.6f,6.8f,sm(0,2.5f,pace));
-            p.ground.rear[j]={axis*(x*stride*56*p.pull),lift*p.pull,u<=duty};
+            float lift=z*(.54f+.46f*z)*legScale(kind)*stepHeight;
+            p.ground.rear[j]={axis*(x*stepLength*56*p.pull),lift*p.pull,u<=stance};
         }
         // Rounding in a stationary grip is not a new cursor report.
         // Retain the exact travel in support IK, but leave the pause
         // estimate alone for subpixel round-off between reports.
         careful.solve(dt,travel,kind,p,distance>.001f);
+        // Keep the faster gait in step while CarefulPull owns both feet.
+        // Each swing uses the first 80% of a half-cycle, then both feet
+        // settle. Approach that phase gradually to keep the hip and tail
+        // continuous when the next report takes us through the speed gate.
+        if(p.ground.carefulPull&&advance>0){
+            float target=.5f*careful.next+(careful.moving<0?.45f:.4f*careful.progress);
+            float drift=target-phase;
+            drift-=std::round(drift);
+            float correction=std::clamp(drift,-.5f*advance,.5f*advance);
+            phase=fract(phase+correction);
+            advance+=correction;
+        }
+        // Distribute any excess phase correction over subsequent frames.
+        // Keep the visible pelvis and tail inside the same cadence limit.
+        swayLag=std::max(0.f,swayLag+advance-dt*RunningGait::maxHz);
+        p.pullPhase=fract(phase-swayLag);
         // A brief push through the shoulders and a soft landing. The
         // forward reach remains independent of the planted paws.
         float launch=gate(.02f,.42f,.54f,.9f,p.drag);
@@ -258,9 +296,15 @@ struct GroundContacts {
                 // clock. During pickup or release the pull weight alone
                 // understates how fast the body is still moving.
                 bool careful=p.drag>=.965f&&(p.ground.carefulPull||p.pull<=.22f);
-                bool collect=!leg.front&&p.drag>.01f&&p.ground.hauling&&!careful&&
-                             reachSquared(rig,leg,diff)>22.f*22.f;
-                if(!collect&&strain<=(brace?6.8f:3.25f)){
+                bool pulling=!leg.front&&p.drag>.01f&&p.ground.hauling;
+                float reach=pulling?reachSquared(rig,leg,diff):0.f;
+                bool collect=pulling&&!careful&&reach>22.f*22.f;
+                // Both settled pull gaits already alternate the feet.
+                // A swaying hip can displace the nominal pad even when
+                // the actual anchor is safely within reach. Hold it until
+                // the planned lift, leaving room below the 30-unit limit.
+                bool planned=pulling&&p.gripping&&p.drag>.999f&&reach<28.f*28.f;
+                if(planned||(!collect&&strain<=(brace?6.8f:3.25f))){
                     out.shift=diff;
                     out.support=toe.held=loaded=true;
                     toe.lower=0;
@@ -275,6 +319,10 @@ struct GroundContacts {
                 // Carry the last offset into the beginning of this lift
                 // so toe-off cannot snap when the body changes direction.
                 float step=std::clamp(.12f-.007f*p.maxPace*p.run,.055f,.12f);
+                // Finish a corrective hind step before the other leg's
+                // planned lift. Overlap would force an airborne paw down
+                // for one frame. The ordinary stride keeps its own clock.
+                if(!leg.front&&p.gripping&&p.drag>.8f&&p.ground.hauling)step=std::min(step,.06f);
                 toe.swing=sat(toe.swing+dt/step);
                 if(toe.swing>.998f)toe.swing=1;
                 float u=toe.swing;

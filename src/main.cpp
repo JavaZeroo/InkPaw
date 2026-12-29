@@ -1,4 +1,6 @@
 #include "application.hpp"
+#include "instance.hpp"
+#include <psapi.h>
 namespace ink {
 struct Runtime {
     ULONG_PTR token=0;HRESULT result=E_FAIL;
@@ -18,7 +20,9 @@ static int benchmark(App& app,int hz,int pixels,int duration){
         if(x.empty())return -1.;
         std::sort(x.begin(),x.end());return x[std::min(x.size()-1,size_t(x.size()*p))];
     };
-    app.config.mode=0;
+    DWORD gdiBefore=GetGuiResources(GetCurrentProcess(),GR_GDIOBJECTS);
+    PROCESS_MEMORY_COUNTERS before{sizeof(before)},after{sizeof(after)};
+    GetProcessMemoryInfo(GetCurrentProcess(),&before,sizeof(before));
     Pet kind=Pet(app.config.pet);
     POINT initial=mousePoint();
     float scale=app.monitor.dpi;
@@ -34,7 +38,7 @@ static int benchmark(App& app,int hz,int pixels,int duration){
     bool down[4]{};V footprint[4]{};
     double t0=now(),last=t0,next=0,end=0;
     app.motion.start(t0,c,pi/2);app.config.shake=false;app.config.rate=hz;
-    int submitted=0,failures=0;double totalCost=0;
+    int submitted=0,failures=0,overBudget=0;double totalCost=0,firstFrame=-1;
     FILETIME creation,exit,kr,ur;
     GetProcessTimes(GetCurrentProcess(),&creation,&exit,&kr,&ur);
     auto cpu=[](FILETIME v){return double((UINT64(v.dwHighDateTime)<<32)|v.dwLowDateTime)*1e-7;};
@@ -55,6 +59,10 @@ static int benchmark(App& app,int hz,int pixels,int duration){
         V center=app.advancePet(t,at,float(pixels),zoom,false,{},p);
         RECT rect{};
         bool good=app.paintPet(center,float(pixels),p)&&GetWindowRect(app.pet.window,&rect);
+        // Render the marker on the same simulated path. Benchmarking
+        // never hides or moves the user's actual system cursor.
+        int marker=app.config.mode;
+        if(marker)good=good&&app.mark.draw(point(at),marker,scale,false,1,0,app.config.marker(marker));
         if(!good)failures++;
         else{
             if(p.run>.5f)++running;
@@ -73,12 +81,16 @@ static int benchmark(App& app,int hz,int pixels,int duration){
             }
         }
         double cost=(now()-t)*1000;costs.push_back(cost);
+        if(good&&firstFrame<0)firstFrame=(now()-t0)*1000;
+        if(cost>1000./hz)++overBudget;
         totalCost+=cost;submitted++;
         app.schedule(next,t,hz);
     }
     GetProcessTimes(GetCurrentProcess(),&creation,&exit,&kr,&ur);
     double used=cpu(kr)+cpu(ur)-first;
-    bool ok=app.pet.visible&&failures==0&&maxSlip<.005f;
+    bool ok=app.pet.visible&&failures==0&&contacts>0&&maxSlip<=.0025f;
+    DWORD gdiAfter=GetGuiResources(GetCurrentProcess(),GR_GDIOBJECTS);
+    GetProcessMemoryInfo(GetCurrentProcess(),&after,sizeof(after));
     app.hideLayers();
     double span=end-t0;
     if(!submitted||span<.01)return 3;
@@ -88,6 +100,9 @@ static int benchmark(App& app,int hz,int pixels,int duration){
          hz,app.monitor.hz,scale,pixels,int(timer.fast),submitted,failures,span,(submitted-failures)/span,
          totalCost/submitted,percentile(costs,.95),percentile(costs,.99),percentile(intervals,.5),
          percentile(intervals,.95),percentile(intervals,.99),percentile(intervals,1.),100*used/span,running,contacts,maxSlip);
+    std::printf("marker=%d firstSubmitMs=%.4f overWorkBudget=%d gdi=%lu->%lu workingKiB=%llu->%llu\n",
+         app.config.mode,firstFrame,overBudget,gdiBefore,gdiAfter,
+         static_cast<unsigned long long>(before.WorkingSetSize/1024),static_cast<unsigned long long>(after.WorkingSetSize/1024));
     std::fflush(stdout);return ok?0:4;
 }
 static int execute(int argc,wchar_t** argv){
@@ -103,26 +118,28 @@ static int execute(int argc,wchar_t** argv){
         if(ctrl)PostMessageW(ctrl,WM_QUIT_INK,0,0);
         return 0;
     }
-    HANDLE mutex=nullptr;
+    Runtime runtime;
+    Instance instance;
     if(prod){
-        mutex=CreateMutexW(nullptr,FALSE,MUTEX_NAME);
-        if(mutex&&GetLastError()==ERROR_ALREADY_EXISTS){
-            HWND other=FindWindowW(CTRL_CLASS,APP_NAME);
-            if(other){
-                DWORD pid=0;GetWindowThreadProcessId(other,&pid);
-                if(pid)AllowSetForegroundWindow(pid);
-                PostMessageW(other,WM_REOPEN,arg(L"--xiaohei")?1:0,0);
-            }
-            CloseHandle(mutex);return 0;
+        WPARAM action=0;
+#ifndef INKPAW_ORIGINAL
+        if(arg(L"--xiaohei"))action=1;
+#endif
+        if(!runtime.token)return 1;
+        auto result=instance.enter(action,arg(L"--quiet"));
+        if(result==Instance::Declined||result==Instance::Reopened)return 0;
+        if(result!=Instance::Owned){
+            if(!arg(L"--quiet"))MessageBoxW(nullptr,L"无法安全切换版本。请从托盘退出正在运行的墨爪后重试。",APP_NAME,MB_OK|MB_ICONWARNING);
+            return 2;
         }
     }
-    Runtime runtime;
     int code=0;
     {
         App app;
         app.test=bench;app.isolated=demo;
-        bool first=prod&&GetFileAttributesW(Settings::file(false).c_str())==INVALID_FILE_ATTRIBUTES;
-        bool show=demo||arg(L"--settings")||(!arg(L"--quiet")&&first);
+        bool first=prod&&GetFileAttributesW(Settings::source().c_str())==INVALID_FILE_ATTRIBUTES;
+        if(first){app.panel.tab=5;app.panel.focus=Panel::Continue;}
+        bool show=demo||instance.switched||arg(L"--settings")||(!arg(L"--quiet")&&first);
         if(!runtime.token||!app.init(show)){
             if(prod)MessageBoxW(nullptr,L"无法创建透明窗口。请在交互式 Windows 桌面中运行墨爪。",APP_NAME,MB_OK|MB_ICONERROR);
             code=1;
@@ -130,14 +147,19 @@ static int execute(int argc,wchar_t** argv){
             int hz=argc>=3?std::clamp(_wtoi(argv[2]),30,540):144;
             int px=argc>=4?std::clamp(_wtoi(argv[3]),32,432):68;
             int duration=argc>=5?std::clamp(_wtoi(argv[4]),1,30):4;
+#ifndef INKPAW_ORIGINAL
             if(argc>=6&&_wcsicmp(argv[5],L"xiaohei")==0)app.config.pet=XiaoHei;
+#endif
+            app.config.mode=argc>=7?std::clamp(_wtoi(argv[6]),0,2):0;
+            if(argc>=8)app.monitor.dpi=std::clamp(_wtoi(argv[7]),100,500)/100.f;
             code=benchmark(app,hz,px,duration);
         }else{
-            if(!demo&&(first||arg(L"--xiaohei")))app.doPanel(Panel::Pet1+XiaoHei);
+#ifndef INKPAW_ORIGINAL
+            if(!demo&&arg(L"--xiaohei"))app.doPanel(Panel::Pet1+XiaoHei);
+#endif
             app.panel.refresh=app.monitor.hz;app.run();
         }
     }
-    if(mutex)CloseHandle(mutex);
     return code;
 }
 }
