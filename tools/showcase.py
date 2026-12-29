@@ -1,7 +1,7 @@
 """Render the README artwork from native InkPaw frames on Windows.
 
 From the repository root, run python tools/showcase.py. Optionally add
---compare path/to/v1.14.0/src to export the comparison GIF and movie.
+--compare path/to/v1.15.0/src to export the pickup comparison GIF.
 Requires MinGW-w64 and FFmpeg in PATH (or set the FFMPEG variable).
 """
 import argparse
@@ -14,7 +14,7 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--compare", type=Path)
 args = parser.parse_args()
 ffmpeg = os.getenv("FFMPEG", "ffmpeg")
-work = Path("build/showcase-115")
+work = Path("build/showcase-116")
 media = Path("docs/media")
 for p in (work, media):
     p.mkdir(parents=True, exist_ok=True)
@@ -39,11 +39,10 @@ current = work / "current.exe"
 sp.run(["g++", *flags, "-Isrc", "tools/showcase.cpp", "-o", current, *libs], check=True)
 palette = ("split[image][copy];[copy]palettegen=stats_mode=full[pal];"
            "[image][pal]paletteuse=dither=none:diff_mode=rectangle")
-for i, name in enumerate(["inkpaw", "dragging", "typing", "shortcuts"]):
+for i, name in enumerate(["mail-carrier", "dragging", "typing", "shortcuts"]):
     encode(current, i, "1088x320" if i == 0 else "384x268", 30, media / (name + ".gif"),
            ["-vf", palette, "-loop", "0"])
 encode(current, 4, "1080x190", 1, media / "pets.png", ["-frames:v", "1", "-vf", "format=rgb24"])
 
 if args.compare:
-    sp.run([sys.executable, "tools/pull-film.py", args.compare,
-            work / "InkPaw-1.15.0-compare.mp4", "--gif", media / "pull-compare.gif"], check=True)
+    sp.run([sys.executable, "tools/pickup-film.py", args.compare], check=True)

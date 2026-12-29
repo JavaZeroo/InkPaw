@@ -19,6 +19,7 @@ constexpr KeyFrame shortcuts[]={
     {216,Shortcut::Paste,L"Ctrl + V"},{308,Shortcut::Save,L"Ctrl + S"}
 };
 
+constexpr int seal=611,deliver=747;
 struct Story {
     App app;
     V origin{960,600},pointer{},center{};
@@ -54,17 +55,24 @@ struct Story {
                     u=finish-start-edge-remaining*remaining/(2*edge);
                 }
                 float pull=u/(finish-start-edge);
-                float back=sm(finish+64,finish+166,float(f));
-                if(scene==0)pointer=origin+vec(point({168*(pull-back),-12*(pull-back)}));
+                if(scene==0){
+                    // Release, pat, settle, stamp and deliver before returning.
+                    float back=sm(887,1013,float(f)),approach=sm(1012,1087,float(f));
+                    pointer=origin+vec(point({153*pull-200*back+47*approach,
+                                              -10*pull-7*back+17*approach}));
+                    click(358);
+                    if(f==seal)app.react(Shortcut::Copy,t,false);
+                    if(f==deliver)app.react(Shortcut::Paste,t,false);
+                }
                 else{
                     // Loop around the landing spot so the next pass starts
                     // with a short, forward approach to the gripped dot.
+                    float back=sm(finish+64,finish+166,float(f));
                     float approach=sm(finish+174,finish+237,float(f));
                     pointer=origin+vec(point({138*pull-191*back+53*approach,
                                               9*(pull-back)-26*(back-approach)}));
                 }
                 if(f==24||f==finish+16)app.mouseButton(t,1,f==24,pointer);
-                if(scene==0){click(521);click(539);}
             }else if(scene==2){
                 if(f>=45&&f<319)field={816,548,1104,636};
                 app.writing.s.box=field;
@@ -91,24 +99,28 @@ struct Film {
         Painter g(background.dc,1);
         g.g.Clear(Painter::rgb(paper));
         if(id==0){
-            story.reset(Tabby,.72f);
-            constexpr Color pine=0x133f39,honey=0xffce78,meadow=0xe1f2e5;
+            story.reset(Ink,1.42f);
+            story.app.config.mail=true;
+            story.app.config.rest=12;
+            constexpr Color pine=0x133f39,honey=0xffce78;
             g.g.Clear(Painter::rgb(pine));
-            g.disk(1012,159,514,meadow);
+            g.disk(1012,159,514,0xffefcd);
             for(int i=0;i<17;i++)for(int j=0;j<9;j++){
                 float x=522+34*i,y=24+34*j;
-                if((V{x,y}-V{1012,159}).len()<498)g.disk(x,y,1.55f,0xbddcc5);
+                if((V{x,y}-V{1012,159}).len()<498)g.disk(x,y,1.55f,0xf0dba9);
             }
-            g.spark(586,90,18,green);g.spark(612,69,9,green);
-            g.spark(1019,260,20,accent);g.spark(1046,239,9,accent);
-            g.disk(72,74,12,honey);
-            for(V v:{V{58,62},V{69,54},V{82,56},V{90,67}})g.disk(v.x,v.y,5.1f,honey);
-            g.label(L"WINDOWS DESKTOP PET",{105,43,270,49},19,meadow,true);
-            g.fill({371,49,102,37},honey,18.5f);
-            g.label(L"v1.15.0",{371,48,102,37},19,pine,true,1);
+            g.spark(577,62,16,accent);g.spark(601,47,7,accent);
+            g.spark(1018,271,17,green);g.spark(1042,251,8,green);
+            g.fill({61,50,47,32},cream,5);
+            g.line(62,54,84,70,pine,2.5f);g.line(84,70,107,54,pine,2.5f);
+            g.disk(84,70,5.7f,0xe56b49);
+            g.label(L"MAIL CARRIER",{122,41,210,50},22,cream,true);
+            g.fill({355,46,108,39},honey,19.5f);
+            g.label(L"v1.16.0",{355,45,108,39},20,pine,true,1);
             g.label(L"墨爪",{47,86,185,111},77,cream,true);
             g.label(L"InkPaw",{220,92,331,105},67,honey,true);
-            g.label(L"按住鼠标，看看它怎么迈步。",{53,204,455,55},30,meadow);
+            g.line(198,241,233,241,honey,3);
+            g.line(224,234,233,241,honey,3);g.line(224,248,233,241,honey,3);
         }else if(id==1){
             story.reset(Brown,pi*.5f);
             for(int x=18;x<w;x+=30)for(int y=16;y<h;y+=30)g.disk(x,y,1.35f,0xdddcca);
@@ -157,8 +169,19 @@ struct Film {
             // Prime the loop with one copy of the actual input, so the
             // first frame inherits the final heading and settled feet.
             story.advance(scene,period+f,period);
-            V base{707,237};
-            float scale=1.55f;
+            V base{700,236};
+            float scale=1.75f;
+            if(scene==0){
+                Painter g(frame.dc,1);
+                auto key=[&](float x,const wchar_t* label,int tick){
+                    bool active=f>=tick&&f<tick+97;
+                    float y=218+3*(sm(tick,tick+7,f)-sm(tick+17,tick+24,f));
+                    g.fill({x,y,116,46},active?0xffce78:0x20574f,11,active?0xffce78:0x6c9785,2);
+                    g.label(label,{x,y-1,116,46},22,active?dark:cream,true,1);
+                };
+                key(61,L"Ctrl + C",seal);key(254,L"Ctrl + V",deliver);
+                g.spark(427,240,13,accent);g.spark(446,225,6,accent);
+            }
             if(scene==1){scale=1.18f;base={118,182};}
             if(scene==2){
                 scale=1;base={192,205};
@@ -197,7 +220,7 @@ struct Film {
 };
 int render(int scene){
     // scene, width, height, frame count and simulation ticks per frame.
-    constexpr int clips[][5]={{0,1088,320,232,4},{1,384,268,129,4},{2,384,268,120,4},
+    constexpr int clips[][5]={{0,1088,320,286,4},{1,384,268,129,4},{2,384,268,120,4},
                               {3,384,268,108,4},{4,1080,190,1,1}};
     if(scene<0||scene>=int(std::size(clips)))return 2;
     const auto& c=clips[scene];

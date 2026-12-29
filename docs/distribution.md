@@ -1,17 +1,17 @@
-# InkPaw 1.15 候选版与素材登记
+# 墨爪 InkPaw 1.16 构建、发布与素材登记
 
-本页记录 [Roadmap #1](https://github.com/JavaZeroo/InkPaw/issues/1) 中与 Windows x64 分发有关的构建输入、测试范围及待核事项。GitHub Release 只提供一个 Windows 程序 `InkPaw.exe`，便携 ZIP 内为同一文件。下文的 `-Original` 仅供开发时检查素材剔除和配置回退。正式销售和宣传仍需独立审核。
+本页记录 [Roadmap #1](https://github.com/JavaZeroo/InkPaw/issues/1) 中与 Windows x64 分发有关的构建输入、测试范围及待核事项。[GitHub Release](https://github.com/JavaZeroo/InkPaw/releases/latest) 只发布一个程序附件 `InkPaw.exe`。校验值直接写在发布说明里。下文的 `-Original` 仅供开发时检查素材剔除和配置回退。正式销售和宣传仍需独立审核。
 
 ## 选择构建
 
 在仓库根目录运行 PowerShell，使用 `-Stage` 保留现有的 `release` 目录。
 
-| 用途 | 命令 | `build/candidate` 内的文件 | 包含内容 |
+| 用途 | 命令 | 临时验证目录中的文件 | 包含内容 |
 | --- | --- | --- | --- |
-| 公开下载 | `.\build.ps1 -Stage -Test` | `InkPaw.exe` | 9 个角色及 4 种音效 |
-| 内部素材检查 | `.\build.ps1 -Stage -Original -Test` | `InkPaw-Original.exe` | 8 个角色，无宠物音效 |
+| 公开下载 | `.\build.ps1 -Stage -Test` | `build/candidate/InkPaw.exe` | 9 个角色及 4 种音效 |
+| 内部素材检查 | `.\build.ps1 -Stage -Original -Test` | `build/asset-check/InkPaw.exe` | 8 个角色，无宠物音效 |
 
-两个版本使用同一套步态和点击逻辑。[宠物目录](../src/motion.hpp) 分开存储配置 ID 和菜单顺序。首次使用及恢复默认时选择黑猫与系统指针。个人版读取 `%LOCALAPPDATA%\InkPaw\settings.ini`。原创版优先读取同目录下的 `settings-original.ini`，尚未创建时导入个人版偏好，遇到不可用的 `Pet=8` 回退至黑猫。原创版另存设置，保留个人版原有的角色选择。
+两个版本使用同一套步态和点击逻辑。[宠物目录](../src/motion.hpp) 分开存储配置 ID 和菜单顺序。首次使用及恢复默认时选择黑猫与系统指针。主程序读取 `%LOCALAPPDATA%\InkPaw\settings.ini`。主配置缺失且仅有可读的旧独立配置时，询问是否导入，保留原文件。原创版优先读取同目录下的 `settings-original.ini`，尚未创建时导入个人版偏好，遇到不可用的 `Pet=8` 回退至黑猫。原创版另存设置，保留个人版原有的角色选择。
 
 `-Original` 同时将 `INKPAW_ORIGINAL` 传给 C++ 编译器与 Windows 资源编译器。它排除客串角色及专用绘制文件、配色、角色名称、选择入口、命令参数、第二实例切换请求与音效资源。原创版仍支持用系统输出音量变化触发无声动作。编译得到的 EXE 不依赖外置音效、图片或授权文本。
 
@@ -24,6 +24,7 @@
 | IP01 | 项目代码和开发文档，[LICENSE](../LICENSE) 与 [NOTICE](../NOTICE.md) | 两版内置原始 MIT 许可及版权声明，资源 201 | 核对贡献与第三方依赖的随附声明 |
 | IP02 | 产品名称“墨爪 InkPaw”与 [图标生成器](../tools/icon.cpp) | 程序名称、图标及托盘，两版均包含 | 名称、商标及图形权属待核 |
 | IP03 | [角色绘制](../src/animal.hpp)、[骨架](../src/rig.hpp) | 黑猫 0、橘猫 1、小棕狗 2、巴哥 3、腊肠犬 4、金毛 5、仓鼠 6、灰兔 7。两版均包含 | 每款角色造型与宣传用途待核 |
+| IP05 | [邮差猫装扮](../src/animal.hpp) 与 [盖章道具](../src/keyprops.hpp) | 1.16 供黑猫和橘猫试穿，内置且免费 | 核对商业素材与宣传使用范围 |
 | IP04 | [罗小黑绘制](../src/xiaohei.hpp) 与 [面部造型](../src/xiaoface.hpp)，依据提供的角色参考图 | ID 8，仅个人试用。原创候选不包含，保留源码供个人版使用 | 未登记销售及宣传许可，商业包和宣传素材排除 |
 | FX01 | [call.wav](../assets/call.wav) | 猫叫，资源 101，仅个人试用 | 待核 |
 | FX02 | [purr.wav](../assets/purr.wav) | 猫呼噜，资源 102，仅个人试用 | 待核 |
@@ -33,6 +34,15 @@
 | PR01 | [历史演示](media/)、网页对照、角色图集和开发工具输出 | EXE 均不嵌入，不自动沿用作商店素材 | 针对获准角色重新录制。网页画面、字体、商店图文及其他外部内容另行核验 |
 
 [音效转换脚本](../tools/sounds.py) 记录了四个生成音效的截取、降混与转换方式。原始生成记录及其使用范围有待补充。个人版将仓库的 [NOTICE](../NOTICE.md) 嵌入资源 202，原创候选版使用 [独立说明](original-notice.txt)。源码许可不扩展到角色、商标和其他独立素材。
+
+## 通过 GitHub Actions 发布
+
+从 v1.16.0 开始，发版统一使用 [Windows verification and release](https://github.com/JavaZeroo/InkPaw/actions/workflows/windows.yml)。
+
+1. 更新程序版本、README、演示和验收记录。按[示例](releases/v1.16.0.md)编写 `docs/releases/vX.Y.Z.md`。首行一级标题作 Release 名称，空一行后是正文。用下方复现脚本得到的 SHA-256 小写摘要独占一行。
+2. 将代码、脚本和文档合入 `main`。在 Actions 中选择 **Run workflow** 可预演完整构建和校验，不会发布。确认候选提交后创建并推送对应版本标签。普通分支推送不会触发发布。
+3. 两个 Windows 验证任务均通过后，发布任务核对标签、提交和文件摘要，只把公开构建的 `InkPaw.exe` 放入 Release。内部素材检查程序不参与传递。已有同名 Release 时只校验，避免覆盖已交付的文件。
+4. 核对发布页的文件名、版本、直链和下载后的哈希。失败时先查工作流日志，临时网络问题可在 Actions 重跑。变更程序内容请发新版本。已发布的标签与下载链接保留。
 
 ## 双构建与检查
 
@@ -45,7 +55,7 @@
 
 [复现脚本](../tools/reproduce.ps1) 验证本机编译器与链接工具的版本，将当前源码分别复制到新的 `build/repro/<编号>/a` 和 `b`，在两处独立生成图标、资源和程序。只有 a 包含测试。原创版两处均排除客串角色的绘制头文件、个人版声明和音频输入。若未签名 EXE 的 SHA-256 不一致，脚本会终止。通过时打印测试副本的完整路径。正式候选应从固定提交的干净检出运行，脚本不会自动检查工作区是否有未提交的改动。
 
-- [Windows CI](../.github/workflows/windows.yml) 在拉取请求中分别运行两版快速回放和双构建，手动触发时加 `-Test`。工作流只读，不上传或发布程序。
+- [Windows CI](../.github/workflows/windows.yml) 在拉取请求中分别运行两版快速回放和双构建，手动或推入 `v*` 标签时运行 `-Test` 和额外的步态矩阵，原生编辑区测试跳过时该验证失败。构建任务只有读取权限。手动预演包含文件传递和 SHA-256 核对，发布步骤只在推送版本标签时运行。
 - 两版快速回放覆盖动作与绘制、输入队列、跨屏 DPI、慢拖临界速度、设置迁移和会话中断。[候选检查](../tests/candidate.cpp) 以数据方式读取 EXE，核对资源、角色和命令。可直接运行 `.\build.ps1 -Stage -Quick`，原创版另加 `-Original`。
 - 个人版 `-Test` 运行完整的 Windows 集成与编辑器测试。原创版 `-Test` 运行专用检查并增加慢拖、光栅落点、追赶后点击、复杂混合轨迹及试玩场回放。此套测试未覆盖个人版全部原生窗口和编辑器路径。
 - 放行前分别核对支撑爪相对首次落点、连续贴地两帧的屏幕位移。两项超过 0.0025 物理像素的次数都应为零。另查停步、转向与换脚的实时和慢放画面。

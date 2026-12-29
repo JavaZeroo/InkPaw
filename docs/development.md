@@ -2,6 +2,15 @@
 
 Windows x64 桌面宠物。直接运行 `release/InkPaw.exe`，日常操作见《使用说明.txt》。C++17 和 Win32 实现，使用系统图形接口。资源随程序打包，无需联网。建议使用 Windows 11 或 Windows 10 22H2。
 
+## 1.16.0 常驻体验和回归
+
+- 用 `./build.ps1 -Stage -Test -Extended` 验证主程序。发布候选可用 `./tools/reproduce.ps1 -Test` 运行两份独立构建。仅主程序交付给用户。各项结果和待验收事项见 [1.16 记录](validation-1.16.md)。
+- [手势分类](../tests/input116.hpp) 用 128 条一批的回放检查消息积压，按住时判断位移，松开后的移动保留实时显示。回放另测跨批次双击、第二拍转拖动和支撑点。
+- [拖动矩阵](../tools/validate-pulls.cpp) 新增 `pickup` 和 `regrab`。在抓稳首帧就开始统计，重抓专项覆盖反向、两次跨屏、轻微摆动、松手与拍爪。所有专项都检查有效承重样本。
+- [应用规则](../src/workrules.hpp) 只在存在规则时启用，临时选择与持久化偏好分开。[原生设置](../src/daily.hpp) 提供应用行为、辅助功能和可选登录启动。登录启动用当前用户启动文件夹中的快捷方式，关闭时核对目标、参数和描述。
+- [回归测试](../tests/rules116.hpp) 用合成前台事件、隐藏对话框和本地临时文件验证规则、旧版迁移与试穿隔离。[可访问性测试](../tests/panel116.hpp) 通过 MSAA 查询 8 个视图。[可靠性测试](../tests/reliable116.hpp) 检查占用、重试、未来格式、帧间隔与分组。
+- [隔离基准](../tests/bench-desktop.cpp) 文件头包含编译与运行示例。子进程运行在独立 Windows 桌面，依次画系统、圆点、爪印。记录每帧耗时、提交间隔、样本量和最大落点偏移。返回 77 表示隔离失败，不能算通过。
+
 ## 1.15.0 拖动、跨屏与常驻
 
 - [构建与分发说明](distribution.md) 列出公开程序的构建命令、内部素材检查和发行前待核事项。内置的 F1 帮助页提供指针试用、列出隐私选项、预览诊断报告并展示许可。
@@ -89,28 +98,22 @@ python tools/interaction-film.py build/v113/src build/InkPaw-1.14.0-preview.mp4
 
 ## 复现首页动画
 
-在 Windows 上准备 MinGW-w64、Python 3 和支持 libx264 的 FFmpeg。将 `ffmpeg` 加入 PATH 或用环境变量 `FFMPEG` 指定可执行文件。在项目根目录运行以下命令，生成横幅、三个动作卡片和宠物图鉴。
+准备 Windows、MinGW-w64、Python 3 和 FFmpeg。将 `ffmpeg` 加入 PATH 或用环境变量 `FFMPEG` 指定完整路径。只生成邮差猫横幅、三个动作卡片和宠物图鉴时，运行 `python tools/showcase.py`。
+
+如果还要生成慢拖对照，先从本地的 `v1.15.0` 标签提取旧版源码。以下命令在仓库根目录运行，输出到 `docs/media`。
 
 ```powershell
-python tools/showcase.py
+New-Item -ItemType Directory -Force -Path build
+git archive --format=zip -o build/v115.zip v1.15.0 src
+Expand-Archive -LiteralPath build/v115.zip -DestinationPath build/v115 -Force
+python tools/showcase.py --compare build/v115/src
 ```
 
-要同时生成 1.14.0 与 1.15.0 的对照动图和视频，需要[1.14 试用版源码](https://github.com/JavaZeroo/InkPaw/commit/7e68af7b43fcb11e831c0a1d13f9e8c9d962df99)。该版本作为对照基线保留在 Git 历史中。请使用完整克隆，在首次回放时创建它的独立工作目录。
+- [首页横幅和卡片](../tools/showcase.cpp)使用桌面程序的动画和绘制代码。以 120 Hz 模拟鼠标与快捷键，按 30 帧/秒输出。黑猫穿上邮差猫装扮，拖动、拍爪、盖章和投递后回到起点。
+- 只生成对照时，运行 `python tools/pickup-film.py build/v115/src`。[对照工具](../tools/pickup-film.cpp)分别用 1.15.0 和 1.16.0 的引擎，回放同一条 60 Hz 的整数坐标轨迹。84 px 黑猫从按下开始，沿右下 45° 方向以 58.8 px/s 慢拖。每个采样帧都保留，以 20 帧/秒播放。两版都在第 25 帧抓稳，从该帧起统计 60 帧的后脚落地。A 和 B 区分左右后脚，实心表示支撑，空心表示抬起。
+- [合成脚本](../tools/pickup-film.py)检查每帧的序号和指针坐标。两个原生进程分别检查落脚序列与支撑脚位移。全程使用离屏模拟输入，不移动系统光标，不读取剪贴板，不录制桌面。对比样本的适用范围见 [1.16 验收记录](validation-1.16.md)。
 
-```powershell
-git worktree add --detach build/v114 7e68af7b43fcb11e831c0a1d13f9e8c9d962df99
-python tools/showcase.py --compare build/v114/src
-```
-
-首页图片写入 `docs/media`，视频写入 `build/showcase-115/InkPaw-1.15.0-compare.mp4`。如果已经下载本版对照视频，只需运行下面的命令就能从视频中提取首页动图。
-
-```powershell
-python tools/pull-film.py --from-video release/InkPaw-1.15.0-compare.mp4 --gif docs/media/pull-compare.gif
-```
-
-[对照工具](../tools/pull-film.cpp)分别用两个版本的动画引擎驱动同一只 40 px 黑猫，逐帧核对鼠标坐标和按键状态。前两段以原速和四分之一倍速显示向下慢拖，彩环标记承重后脚。后两段演示跨屏后立即按下，沿新屏移动 8 个物理像素再松手。视频为 1280 × 720、60 帧/秒、无声。回放使用合成输入和模拟屏幕，不会移动系统光标或录制桌面。详见[1.15 验证记录](validation-1.15.md)。
-
-如需复现旧版示例，请按 [1.13.0 的动图说明](https://github.com/JavaZeroo/InkPaw/blob/v1.13.0/docs/development.md#复现首页动画)在对应标签下运行。
+历史演示请在相应标签下复现，参见 [1.15.0](https://github.com/JavaZeroo/InkPaw/blob/v1.15.0/docs/development.md#复现首页动画) 和 [1.13.0](https://github.com/JavaZeroo/InkPaw/blob/v1.13.0/docs/development.md#复现首页动画) 的说明。
 
 ## 1.12.0 的变化（历史版本）
 
@@ -218,4 +221,4 @@ python tools/xiaohei-film.py
 
 由 `src/tracking.hpp` 区分鼠标坐标和指针图形。普通窗口中，打字导致系统指针短暂隐藏时仍保持宠物和动画状态。触控接管、位置不可用，以及持续隐藏并锁定或移动的指针会让桌面跟随暂时让位。程序不注册全局键盘钩子。暂停使用 Windows 的快捷键接口。
 
-普通箭头可以替换成圆点、爪印或仅宠物。自定义指针通过同一可执行文件启动辅助进程。主进程停止响应时，辅助进程会自动恢复系统指针。指针图案、全局鼠标设置及开机启动项都不会被写入系统。
+普通箭头可以替换成圆点、爪印或仅宠物。自定义指针通过同一可执行文件启动辅助进程。主进程停止响应时，辅助进程会自动恢复系统指针。程序不会更改系统指针方案或全局鼠标设置。登录启动默认关闭，用户开启后才在当前用户启动文件夹创建快捷方式。

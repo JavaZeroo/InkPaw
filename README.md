@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/media/inkpaw.gif" width="100%" alt="墨爪 InkPaw 1.15.0 · 橘猫抓住金色圆点慢慢走，松开后折返，双击拍爪，坐下看你" />
+  <img src="docs/media/mail-carrier.gif" width="100%" alt="墨爪 InkPaw 1.16.0 · 黑猫背上邮包，拖动、拍爪，复制时盖章，粘贴时投递" />
 </p>
 
 <p align="center">
@@ -9,7 +9,7 @@
   &nbsp; · &nbsp; <a href="README.en.md">English</a>
 </p>
 
-<p align="center"><a href="https://github.com/JavaZeroo/InkPaw/releases/tag/v1.15.0"><strong>v1.15.0</strong></a>　·　Windows 10 / 11 x64　·　单文件 1.37 MiB　·　免费开源　·　离线运行</p>
+<p align="center"><a href="https://github.com/JavaZeroo/InkPaw/releases/tag/v1.16.0"><strong>v1.16.0</strong></a>　·　Windows 10 / 11 x64　·　单文件 1.47 MiB　·　免费试用　·　离线运行</p>
 
 **墨爪** 是一只住在鼠标旁边的桌面宠物。你慢慢拖动文件，它就伸出前爪抓住，后脚一步一步跟着走。你双击，它连拍两下。等你开始打字，它会走到旁边，给正在写的那行字留出空间。
 
@@ -20,27 +20,35 @@
 
 ## 把它带到桌面
 
-[**下载 InkPaw.exe**](https://github.com/JavaZeroo/InkPaw/releases/latest/download/InkPaw.exe)，内含 9 只宠物和 4 种音效。[便携 ZIP](https://github.com/JavaZeroo/InkPaw/releases/download/v1.15.0/InkPaw-1.15.0-win64.zip) 包含同一个 EXE，另附使用说明和许可文件。
-
-1. **双击运行。** 首次使用会看到黑猫和原来的 Windows 箭头。已有旧版运行时，确认版本号再切换，旧设置会保留。
-2. **选一只宠物。** 在「外观」里换宠物、调整大小。在设置窗口按 <kbd>F1</kbd>，可以先试试圆点和爪印。按 <kbd>Esc</kbd> 返回，或将喜欢的指针应用到桌面。
-3. **收起到托盘。** 关闭设置窗口后，单击托盘图标可重新打开。右键可暂停、恢复系统指针或退出墨爪。
+1. [**下载 InkPaw.exe**](https://github.com/JavaZeroo/InkPaw/releases/latest/download/InkPaw.exe) 并双击运行。九只宠物、四种音效和邮差猫装扮都在这一个文件里。首次启动保留 Windows 箭头，已有旧版运行时，核对版本后再切换。
+2. **试穿邮差猫。** 在「外观」里选黑猫或橘猫，点「试穿邮差猫」预览，再点「应用到桌面」。在日常模式下，按 <kbd>Ctrl</kbd> + <kbd>C</kbd> 给信件盖章，接着按 <kbd>Ctrl</kbd> + <kbd>V</kbd> 让它投递。想换回原样，点「取下装扮」。
+3. **试用指针。** 在设置里按 <kbd>F1</kbd> 体验圆点和爪印。按 <kbd>Esc</kbd> 返回，或将喜欢的指针应用到桌面。
 
 ![黑猫、橘猫、罗小黑、小棕狗、巴哥、腊肠犬、金毛、仓鼠和灰兔](docs/media/pets.png)
 
-**临时暂停**　默认按 <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>P</kbd>，再按一次继续。若快捷键已被占用，可在「偏好设置」改用 <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>P</kbd>。
+关闭设置会收起到托盘。单击图标重新打开，右键可以暂停、恢复系统指针或退出。按 <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>P</kbd> 暂停或继续。若被占用，可在「偏好设置」切换到 <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>P</kbd>。
 
-## 1.15.0 · 看看后脚怎么换步
+## 1.16.0 · 抓稳后，看看第一步
 
-左右两只黑猫走的是同一条路线。彩环标出正在承重的后脚，下方的圆点按落地顺序排列。先看原速，再看四分之一倍速。左侧偶尔会出现两个相邻的同色圆点，右侧的两种颜色交替出现。
+左右两只黑猫跟着同一条鼠标轨迹向右下方慢拖，画面以三分之一速度播放。A 和 B 分别标记两只后脚。看下方的落脚顺序，1.15 是 **A A B B A**，1.16 是 **B A B**。这条路线里两版的支撑脚都踩得稳，差别在于抓住鼠标后有没有多迈一步。
 
-[![左侧 1.14.0 试用版出现三次同脚连踩，右侧 1.15.0 的两只后脚交替落地](docs/media/pull-compare.gif)](https://github.com/JavaZeroo/InkPaw/releases/download/v1.15.0/InkPaw-1.15.0-compare.mp4)
+![同一条慢拖路线，左侧 1.15.0 有两次同脚连落，右侧 1.16.0 的后脚交替落地](docs/media/pickup-compare.gif)
 
-[下载完整对比视频 · 60 帧/秒](https://github.com/JavaZeroo/InkPaw/releases/download/v1.15.0/InkPaw-1.15.0-compare.mp4)　·　[测试结果](docs/validation-1.15.md)　·　[复现动图](docs/development.md#复现首页动画)
+| 合成回放 | 1.15.0 | 1.16.0 |
+| --- | ---: | ---: |
+| 3,240 次抓稳首秒，同一只后脚连续落地 | 1,253 次 | 0 次 |
+| 同一批回放，落脚过早 | 1,989 次 | 0 次 |
+| 松手后马上移动，396 个定向用例中把点击当成拖动 | 396 次 | 0 次 |
 
-**跨屏后立即点击。** 视频后半段演示了同样的 8 个物理像素为什么会触发不同动作。刚跨进 200% 缩放的屏幕就按下，移动 8 像素再松手，小猫会拍一下。反向跨进 100% 的屏幕做相同操作，它会跟着拖动。判断依据是按下时所在屏幕的缩放比例，猫的身体仍会平滑地变大或变小。
+**支撑脚会滑吗？** 共 34,081 次拖动回放，分别检查承重爪相对首次落点的偏移和相邻贴地帧的位移。两项都没有超过 0.0025 个物理像素。部分轨迹重复使用，实体混合缩放双屏、真实中文输入法和连续 8 小时常驻仍待验证。
 
-**从 1.13 升级**，还能体验到双击回弹、短拖收爪、输入避让时淡出和熟睡时抬眼回应。设置左下角可在「日常」「精细操作」「演示」之间切换。
+[验收数据与测试范围](docs/validation-1.16.md)　·　[复现动图](docs/development.md#复现首页动画)　·　[Roadmap #1](https://github.com/JavaZeroo/InkPaw/issues/1)
+
+## 让它跟着应用切换模式
+
+打开「偏好设置 → 应用规则与辅助功能」，选择已打开的程序或浏览 EXE，选好行为后点「添加或更新」。例如，给绘图软件选「精细操作」，保留系统指针并静音。给播放器选「收起宠物」，切回桌面就会恢复。前台应用稳定约 250 毫秒后才切换，托盘里可以查看原因和临时覆盖规则。
+
+用 <kbd>Tab</kbd> 移动焦点，<kbd>Enter</kbd> 确认。这里还可以开启高对比度或减少动效。减少动效会保留行走和拍爪，暂停翻滚和快捷键动画等反应。
 
 ## 试试这几件事
 
@@ -58,20 +66,22 @@
 
 墨爪使用鼠标位置、按键状态、焦点控件和编辑区边界驱动动画，不读取剪贴板或输入框正文，不保存键入内容。可单独关闭快捷键动画、输入避让和输出音量反应。部分自绘编辑器没有提供可靠的边界，避让效果可能不同。按 F1 可预览版本、显示缩放和帧统计，确认后保存到本地，程序不会自动上传。
 
-选择圆点、爪印或仅宠物时，程序会临时隐藏普通系统箭头。任务管理器里可能有两个 InkPaw 进程，辅助进程负责在主程序退出或无响应时恢复指针。程序不会自行添加开机启动项。
+选择圆点、爪印或仅宠物时，程序会临时隐藏普通系统箭头。任务管理器里可能有两个 InkPaw 进程，辅助进程负责在主程序退出或无响应时恢复指针。登录启动默认关闭。若已开启，移动或删除 EXE 前请先关闭。
 
-设置保存在 `%LOCALAPPDATA%\InkPaw\settings.ini`，首次升级旧格式时会备份为 `settings.ini.pre-1.15`。如需回退，请先退出墨爪，按[使用说明](使用说明.txt)恢复设置。
+应用规则只在本机保存程序文件名，同名 EXE 共用一条规则，最多 32 条。设置保存在 `%LOCALAPPDATA%\InkPaw\settings.ini`，首次升级旧格式时会备份为 `settings.ini.pre-1.16`。如需回退，请先退出墨爪，按[使用说明](使用说明.txt)恢复设置。
 
 </details>
 
 <details>
 <summary><strong>校验下载的 EXE</strong></summary>
 
-当前版本没有代码签名。可在存放文件的目录打开 PowerShell，将下方命令输出的 SHA-256 与[对应版本](https://github.com/JavaZeroo/InkPaw/releases)的 `SHA256SUMS.txt` 核对。
+当前版本没有代码签名。可在存放文件的目录打开 PowerShell，将下方命令输出的 SHA-256 与 [v1.16.0 发布说明](https://github.com/JavaZeroo/InkPaw/releases/tag/v1.16.0) 中的值核对。
 
 ```powershell
 Get-FileHash -Algorithm SHA256 -LiteralPath .\InkPaw.exe
 ```
+
+v1.16.0 的 SHA-256 为 `0cb2309d0160b4dfcf6d84d5299688202e0e2159ad9e4ee56fa864807db2ee1a`。
 
 </details>
 
@@ -86,18 +96,18 @@ Set-Location InkPaw
 .\release\InkPaw.exe
 ```
 
-运行 `.\build.ps1 -Stage -Test` 可在 `build\candidate\` 生成一个独立副本并运行测试。[构建与分发说明](docs/distribution.md)列出了编译器版本、复现步骤和素材范围。
+运行 `.\build.ps1 -Stage -Test -Extended` 可在 `build\candidate\` 生成一个独立副本并运行测试。[构建与分发说明](docs/distribution.md)列出了编译器版本、复现步骤和素材范围。
 
 | 想了解什么 | 从这里开始 |
 | --- | --- |
 | 如何追赶鼠标、缓和细小抖动 | [跟随与停靠](src/pointer.hpp) · [动作与转向](src/motion.hpp) |
 | 后脚怎样踩住屏幕上的同一点 | [步幅与换脚](src/footwork.hpp) · [支撑点约束](src/contacts.hpp) |
 | 身体姿态与背身拍爪 | [骨架投影](src/rig.hpp) · [背身专项测试](tests/backtap.hpp) |
-| 慢拖、跨屏和双击回放 | [步态验证](tools/validate-pulls.cpp) · [按键与屏幕缩放](tests/input115.hpp) |
+| 慢拖、跨屏和双击回放 | [步态验证](tools/validate-pulls.cpp) · [按下与松开时序](tests/input116.hpp) |
 | 本地测试与动图生成 | [开发指南](docs/development.md) · [演示工具](tools/showcase.py) |
 
 欢迎在 [Issues](https://github.com/JavaZeroo/InkPaw/issues) 留下反馈。遇到动作异常时，请附上宠物、大小、显示缩放、刷新率和能复现问题的操作。
 
 ## 许可与致谢
 
-原创代码与开发文档采用 [MIT 许可证](LICENSE)。桌面互动的灵感来自 [Cat Cursor](https://cat-cursor-xi.vercel.app/)。墨爪是独立的非官方项目，罗小黑等第三方角色形象的权利归原权利人所有，详见[权利说明](NOTICE.md)。
+原创代码与开发文档采用 [MIT 许可证](LICENSE)。桌面互动的灵感来自 [Cat Cursor](https://cat-cursor-xi.vercel.app/)。墨爪是独立的非官方项目，罗小黑等第三方角色形象的权利归原权利人所有。角色和音效等素材的商业用途仍待确认，详见[权利说明](NOTICE.md)和[素材清单](docs/distribution.md)。
