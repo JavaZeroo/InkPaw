@@ -242,6 +242,12 @@ struct Rig {
         solveTail();
     }
     float depth(Joint j)const{return j.f*c-j.s*s+.08f*j.z;}
+    // Move a joint in the camera plane without moving the torso or
+    // changing the joint's depth along the ground.
+    Joint displace(Joint j,V v)const{
+        v=rot(v,-p.roll);
+        return j+Joint{v.x*s,v.x*c,-v.y/.948f};
+    }
     V screen(Joint j)const{
         V v=projectJoint(j,s,c);v.y-=air;
         V centreRoll{0,8.8f-air};
@@ -355,7 +361,7 @@ struct Rig {
             tip=tip+V{4.3f*c,-3.45f*s}*(side*p.pair());
             Joint landing{29.2f,0,3.4f};
             V correction=tip-screen(landing);
-            landing=landing+Joint{correction.x*s,correction.x*c,-correction.y/.948f};
+            landing=displace(landing,correction);
             // Expose the wrist in front and rear views. In profile the
             // far arm reaches forward while the near arm bends towards us.
             float extend=sm(.68f,.995f,side*s);
@@ -366,12 +372,37 @@ struct Rig {
             if(clear>0){
                 V target{std::clamp(head.x+side*(headRad+4.3f),-36.f,36.f),head.y+11.7f};
                 V extra=(target-screen(raised))*clear;
-                raised=raised+Joint{extra.x*s,extra.x*c,-extra.y/.948f};
+                raised=displace(raised,extra);
+            }
+            // From behind, a straight interpolation crosses the rump and
+            // appears to grow out of a hind paw. Sweep the wrist outside
+            // the flank and lead it back to the exact down point. The
+            // outward term vanishes at both ends, including on a rebound.
+            float rear=sm(.23f,.79f,-c);
+            float outward=-side;
+            if(rear>0){
+                float lateral=std::max(0.f,outward*s);
+                V peak{outward*(24.5f+7.5f*lateral),-.85f+2.f*lateral};
+                if(p.edgeTap&&tip.y<9.f)peak.y=mix(peak.y,16.f,sm(-9.f,17.f,9.f-tip.y));
+                raised=displace(raised,(peak-screen(raised))*rear);
+                float expose=rear*weight*p.paw;
+                V offset{outward*(2.25f+.9f*p.reach),-1.9f*p.reach};
+                l.root=displace(l.root,offset*expose);
             }
             l.pad=l.pad+(raised-l.pad)*(p.lift*weight)+(landing-l.pad)*(p.reach*weight);
             float flex=sm(.24f,.96f,p.reach)*weight;
             Joint elbow=mix(l.root,l.pad,.53f)+Joint{-1.5f*p.lift-3.9f*flex,
                                    side*(1.7f*p.lift+2.45f*flex),-2.5f*p.lift-.55f*flex};
+            if(rear>0){
+                float across=sm(0,26.f,tip.x*outward);
+                float arc=4*p.reach*(1-p.reach)*weight*rear;
+                float low=sm(5.f,30.f,tip.y);
+                float width=mix(5.f,10.f,low)*(1-.78f*across);
+                l.pad=displace(l.pad,{outward*width*arc,-arc*1.4f});
+                V bridge=mix(screen(l.root),screen(l.pad),.52f);
+                V bend{outward*(2.9f+flex*8.45f*low*(1-.94f*across)),2.65f-4.25f*flex};
+                elbow=displace(elbow,(bridge+bend-screen(elbow))*rear);
+            }
             l.knee=mix(l.knee,elbow,p.paw*weight);
         }else if(front){
             l.pad.f-=1.65f*up;

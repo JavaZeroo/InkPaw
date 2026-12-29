@@ -220,7 +220,7 @@ static int testClickRange(){
                 ++close;
             }
             if(d.pose.hit>.6f&&d.pose.reach==1){
-                V toe=pawOnScreen(Rig(d.pose,XiaoHei),d.center,d.px/56,0);
+                V toe=pawOnScreen(Rig(d.pose,XiaoHei),d.center,d.px/56,d.pose.left>0?0:1);
                 error=std::max(error,(toe-d.at).len());
             }
         }

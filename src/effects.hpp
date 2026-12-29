@@ -89,7 +89,7 @@ struct Effects {
         }
         if(p.sleep>.001f)sleep();
         if(p.say>.01f)speak();
-        if(p.hit>.008f){
+        if(p.hit>.008f&&!p.edgeTap){
             V pos{};int count=0;
             for(const auto& l:r.feet)if(l.swat){pos=pos+r.screen(l.pad);++count;}
             if(count){

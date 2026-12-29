@@ -361,7 +361,7 @@ struct Panel {
         button(a,Key1+2,{582,384,153,31},keyNames[2],config.hotkey==2,13);
         link(Reset,{306,422,108,33});a.label(L"恢复默认设置",{308,422,135,32},13,hover==Reset?graphite:0x82612c);
         if(hotkeyFailed)a.label(L"组合键已占用，请换一组或用托盘菜单暂停。",{420,422,317,32},12,0x995421,false,2);
-        else a.label(L"InkPaw  1.12",{564,422,173,32},12,quiet,false,2);
+        else a.label(L"InkPaw  1.12.1",{564,422,173,32},12,quiet,false,2);
     }
     void playgroundBase(Painter& a,const Settings& config,bool paused){
         a.label(L"墨爪",{22,13,65,38},23,graphite,true);

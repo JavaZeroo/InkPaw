@@ -8,6 +8,7 @@ using namespace ink;
 #include "traction.hpp"
 #include "xiaohei.hpp"
 #include "daily.hpp"
+#include "backtap.hpp"
 #include "held-route.hpp"
 #include "slow-pull.hpp"
 #include "transfer.hpp"
@@ -413,6 +414,7 @@ static int systemtest(bool testPointer){
     CHECK(testXiaoHei()==0);
     CHECK(testWheelInterrupts()==0);
     CHECK(testClickRange()==0);
+    CHECK(testRearTaps()==0);
     CHECK(testEditingFlow()==0);
     CHECK(testEditorTurns()==0);
     CHECK(testSafeDock()==0);

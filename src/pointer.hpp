@@ -174,7 +174,7 @@ struct PointerCue {
         if(trailing&&distance<size*.42f){trailing=false;settled=t;}
         float age=float(t-m.clicked);
         down=held||m.buttons||(style==3&&age<.10f);
-        bool signal=m.clickResponse!=Motion::Strike&&age>=0&&age<.238f;
+        bool signal=(m.clickResponse!=Motion::Strike||m.edgeTap)&&age>=0&&age<.238f;
         pulse=signal?sm(0,.238f,age):0;
         float linger=1-sm(0,.132f,float(t-settled));
         alpha=(style!=3||down||trailing)?1.f:std::max(linger,signal?1-sm(.134f,.238f,age):0.f);
@@ -303,6 +303,7 @@ struct Follow {
         }
         pursuit.tip=center+restingTip(forward(p.yaw),size/mon.dpi)*(size/56);
         pursuit.validTip=true;
+        pursuit.edgeDock=pursuit.edgeDock&&following&&!between&&!pursuit.behind;
         steps.place(t,center,size,p,kind);
         return center;
     }
@@ -375,6 +376,9 @@ struct Follow {
             to.x=mix(to.x,sideRoom*edgeSide,edgeWeight*(1-close));
         }else if(headroom>-to.y+band+size*.1f)edgeSide=0;
         to=safe(to);
+        // Record the constraint, not just the distance to the pointer.
+        // A pet waiting at its monitor-safe stop is not still catching up.
+        pursuit.edgeDock=close<.001f&&pose.moving<.01f&&(to-goal*k).len()>.1f*mon.dpi;
         if(!started){offset=to;started=true;}
         // Let the shoulders turn around a planted grip. Filtering the
         // fully constrained paw a second time would make it slide on reversal.
