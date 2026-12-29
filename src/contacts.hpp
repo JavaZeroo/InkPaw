@@ -15,28 +15,27 @@ struct HaulSteps {
         bool careful=true;
         float speed=0,weight=0,distance=0,progress=0,duration=.16f,height=0,quiet=1;
         float collectAfter=.37f;
-        void solve(float dt,V travel,Pet kind,Pose& p,bool confirmed){
+        void solve(float dt,V travel,Pet kind,Pose& p,bool confirmed,float phase,float stance){
             // Integer cursor reports may be several frames apart. Never
             // scale the stride or raise a paw from a single-frame impulse.
             velocity=mix(velocity,travel/dt,ease(dt,.084f));
             float v=velocity.len();
             speed=mix(speed,v/56,ease(dt,.065f));
             V axis=velocity/std::max(.001f,v);
-            bool slowing=!careful&&speed<1.16f&&weight<=0;
+            bool takingOver=weight<=0;
             if(speed>1.51f)careful=false;
             if(speed<1.16f)careful=true;
             float target=careful&&p.drag>.965f?1.f:0.f;
-            weight=std::clamp(target,weight-dt/.093f,weight+dt/.116f);
+            weight=std::clamp(target,weight-dt/.093f,weight+dt/.055f);
             V facing=forward(p.yaw);
             if(weight<=0){moving=-1;distance=0;quiet=1;toes[0]=toes[1]={};return;}
             float scale=1-.32f*axis.y*axis.y;
             float length=std::min(26.f,8.75f+19.f*(1-std::exp(-1.85f*speed))+4.5f*speed)*scale;
-            // On the way down through the speed gate, inherit the trailing
-            // foot and wait for a real report. An empty frame here used to
-            // start a stationary collection in the middle of a stride.
-            if(slowing){
+            // Inherit the foot already swinging. The trailing foot may
+            // actually be loaded while its partner is still in flight.
+            if(takingOver){
                 quiet=0;
-                next=p.ground.rear[0].local.dot(axis)<p.ground.rear[1].local.dot(axis)?0:1;
+                next=phase<.5f?1:0;
                 distance=.5f*length;
             }
             if(confirmed){
@@ -66,16 +65,26 @@ struct HaulSteps {
             if(moving<0){
                 bool collect=quiet>collectAfter;
                 int index=next;
-                if(collect&&toes[index].off.len()<2.75f)index^=1;
+                // A diagonal one-pixel report can arrive a little after
+                // the estimated pause. Allow the opposite foot to settle
+                // first, and give a recently landed foot one more swing's
+                // worth of time before asking it to collect again.
+                if(collect&&toes[index].off.len()<2.75f&&quiet>collectAfter+.20f)index^=1;
                 auto& toe=toes[index];
                 bool begin=distance>=.5f*length||toe.off.len()>.58f*length;
-                if(collect?toe.off.len()>2.75f:(confirmed&&begin)){
+                if(collect?toe.off.len()>2.75f:(takingOver||(confirmed&&begin))){
                     distance=collect?0:std::max(0.f,distance-.5f*length);
                     moving=index;next=1-index;progress=0;
                     duration=collect?.141f:std::clamp(.36f*length/std::max(1.f,speed*56),.077f,.215f);
                     height=legScale(kind)*(collect?2.65f:mix(2.82f,5.f,sm(.1f,1.5f,speed)));
                     toe.from=toe.off;
-                    toe.to=collect?V{}:axis*(length*.5f+speed*56*duration*.5f);
+                    if(takingOver){
+                        // Finish the open arc. Only the remaining time
+                        // contributes to the predicted mid-stance position.
+                        progress=sat((fract(phase+.5f*index)-stance)/(1-stance));
+                        distance=.5f*length*progress*.8f;
+                    }
+                    toe.to=collect?V{}:axis*(length*.5f+speed*56*duration*.5f*(1-2*progress));
                 }
             }
             for(int i=0;i<2;i++){
@@ -162,12 +171,12 @@ struct HaulSteps {
         // Rounding in a stationary grip is not a new cursor report.
         // Retain the exact travel in support IK, but leave the pause
         // estimate alone for subpixel round-off between reports.
-        careful.solve(dt,travel,kind,p,distance>.001f);
+        careful.solve(dt,travel,kind,p,distance>.001f,phase,stance);
         // Keep the faster gait in step while CarefulPull owns both feet.
         // Each swing uses the first 80% of a half-cycle, then both feet
         // settle. Approach that phase gradually to keep the hip and tail
         // continuous when the next report takes us through the speed gate.
-        if(p.ground.carefulPull&&advance>0){
+        if(careful.weight>0&&advance>0){
             float target=.5f*careful.next+(careful.moving<0?.45f:.4f*careful.progress);
             float drift=target-phase;
             drift-=std::round(drift);
@@ -204,6 +213,9 @@ struct GroundContacts {
     };
     std::array<Toe,4> toes{};
     float scoopTravel=0;
+    float sinceLanding=1;
+    int lastToe=-1;
+    static constexpr float halfCycle=.5f/RunningGait::maxHz;
     static float reachSquared(const Rig& rig,const Leg& leg,V shift){
         float along=shift.y/.337f;
         float f=leg.pad.f-leg.root.f+shift.x*rig.s+along*rig.c;
@@ -235,6 +247,11 @@ struct GroundContacts {
             float z=leg.pad.z+out.rise;
             V delta=(last.point-pos)/k;
             float limit=.4f+(leg.front?1640.f:1390.f)*dt;
+            // A low-rate update can span the entire arc after a reversal.
+            // Keep a swinging heel within roughly one third of the body
+            // per sample. Never move a support, change a landing or cap a tap.
+            if(!leg.front&&!out.support&&p.gripping&&p.drag>.965f)
+                limit=std::min(limit,18.f);
             float d2=delta.dot(delta);
             bool fixed=(out.support&&(prior&(1u<<i)))||
                 (leg.front&&((leg.swat&&p.reach>.70f)||(p.gripping&&p.drag>.88f)));
@@ -263,7 +280,15 @@ struct GroundContacts {
         }
         known=true;
     }
-    void solve(float dt,V center,float k,Pet kind,Pose& p){
+    void solve(float dt,V center,float k,Pet kind,Pose& p,const HaulSteps& haul){
+        V velocity=haul.filtered;
+        // Keep the actual landing through any residual lift from the
+        // outgoing gait. The reach limit still wins in a sharp turn.
+        bool grip=p.gripping&&p.ground.hauling&&p.drag>.965f;
+        sinceLanding=grip?sinceLanding+dt:1;
+        bool wait=sinceLanding<halfCycle;
+        if(wait&&lastToe>=2&&toes[lastToe].held)p.ground.rear[lastToe-2].lift=0;
+        float speed=grip?velocity.len():0;
         Rig rig(p,kind);
         scoopTravel=rig.scoopTravel;
         unsigned prior=0;
@@ -276,6 +301,17 @@ struct GroundContacts {
             V nominal=center+rig.screen(leg.pad)*k;
             if(inUse(rig,leg)){toe={};continue;}
             bool grounded=rig.air<=.001f&&leg.pad.z<=3.42f+touchTolerance;
+            // A corrective step can end under the trailing hip one
+            // frame before the scheduled swing. Join those two arcs
+            // above the floor instead of landing and lifting twice.
+            // Between very slow integer reports the filtered speed can
+            // fall to zero. Use the planned next leg and last confirmed
+            // direction until CarefulPull declares a real stop.
+            bool due=p.ground.carefulPull&&!leg.front&&haul.careful.quiet<haul.careful.collectAfter&&
+                     (i==haul.careful.next+2||p.ground.rear[i-2].local.dot(haul.axis)<-3.25f);
+            bool defer=grip&&!leg.front&&!toe.held&&
+                (wait||due||(speed>2.f&&p.ground.rear[i-2].local.dot(velocity)<-.25f*speed));
+            if(defer)grounded=false;
             if(grounded&&toe.swing>=1){
                 if(!toe.held)toe.anchor=nominal;
                 V diff=(toe.anchor-nominal)/k;
@@ -302,8 +338,8 @@ struct GroundContacts {
                 // Both settled pull gaits already alternate the feet.
                 // A swaying hip can displace the nominal pad even when
                 // the actual anchor is safely within reach. Hold it until
-                // the planned lift, leaving room below the 30-unit limit.
-                bool planned=pulling&&p.gripping&&p.drag>.999f&&reach<28.f*28.f;
+                // the planned lift or the 30-unit reach limit.
+                bool planned=pulling&&grip&&reach<30.f*30.f;
                 if(planned||(!collect&&strain<=(brace?6.8f:3.25f))){
                     out.shift=diff;
                     out.support=toe.held=loaded=true;
@@ -340,6 +376,7 @@ struct GroundContacts {
                 out.shift=toe.correction;
                 if(toe.correction.dot(toe.correction)<1e-6f)toe.correction={};
             }
+            if(defer)out.rise=std::max(out.rise,3.42f+.24f-leg.pad.z);
             if(toe.lower>0){
                 // Release the extra support from the actual previous height.
                 float z=std::max(0.f,leg.pad.z+out.rise-3.42f);
@@ -366,6 +403,9 @@ struct GroundContacts {
            p.fall<.001f&&p.purr<.001f&&p.spin==0&&(p.ground.flight<.999f||p.run<=.15f))
             transfer(rig,center,k,p,prior);
         land(rig,center,k,dt,prior,p);
+        if(grip)for(int i=2;i<4;++i)if(!(prior&(1u<<i))&&toes[i].held){
+            sinceLanding=0;lastToe=i;
+        }
     }
     void transfer(const Rig& rig,V center,float k,Pose& p,unsigned prior){
         int best=-1;float cost=1e6f;
@@ -393,6 +433,9 @@ struct GroundContacts {
             // Allow that stride to take off if no leg can reach the floor.
             if(p.run>.15f&&p.ground.flight>.2f&&reach>32.f)continue;
             float score=strain+1.7f*height+(held?0.f:6.5f)+2.25f*std::max(0.f,reach-14.f);
+            // During absorption retain a reachable support. A forced
+            // touchdown is still available if the hips move beyond it.
+            if(!leg.front&&held&&reach<30.f&&sinceLanding<halfCycle)score=-1;
             if(score>=cost)continue;
             cost=score;best=i;correction=shift;lift=leg.pad.z-3.42f;
             anchor=held?toe.anchor:pos+shift*k;

@@ -26,6 +26,7 @@
 #include <atomic>
 #include <memory>
 #include "render.hpp"
+#include "workrules.hpp"
 
 namespace ink {
 constexpr wchar_t APP_NAME[]=L"墨爪 InkPaw";
@@ -36,7 +37,6 @@ constexpr wchar_t MUTEX_NAME[]=L"Local\\InkPaw.D265A70B-BCD2-491F-8C83-38881D364
 constexpr UINT WM_TRAY=WM_APP+27, WM_REOPEN=WM_APP+28, WM_VOLUME_EVENT=WM_APP+29, WM_QUIT_INK=WM_APP+30;
 constexpr const wchar_t* modes[]={L"系统指针",L"圆点",L"爪印",L"仅宠物"};
 constexpr int pointerModes=int(std::size(modes));
-enum class WorkMode { Daily, Precision, Present };
 constexpr const wchar_t* workNames[]={L"日常",L"精细操作",L"演示"};
 constexpr float markerSizes[]={.78f,1.f,1.36f};
 constexpr Color markerColors[]={0xffc046,0x50ddba,0x58acff,0xff829a,0xb99aff};
@@ -76,12 +76,17 @@ struct Settings {
     int pet=Ink,size=68,rate=0,mode=1,rest=12,iris=0,hotkey=1,response=1,maxSpeed=autoFollow;
     bool outline=true,shadow=true,sound=true,shake=true,volume=true,avoidText=true,keyFx=true,roll=true;
     bool precision=false,fadeText=true,sleepLook=true;
+    RuleBook rules;
+    bool mail=false,reduced=false,contrast=false;
+    int ruleMode=-1; // Session state only. Keep the saved default independent.
+    bool precise()const{return ruleMode<0?precision:ruleMode==1;}
+    bool playful()const{return !precise()&&!reduced;}
     static constexpr int allShortcuts=(1<<shortcuts.size())-1;
     int disabledKeys=0;
     MarkerStyle dot{},paw{};
     MarkerStyle marker(int which)const{return which==2?paw:dot;}
-    int pointerMode()const{return precision?0:mode;}
-    bool reactions()const{return keyFx&&!precision&&disabledKeys!=allShortcuts;}
+    int pointerMode()const{return precise()?0:mode;}
+    bool reactions()const{return keyFx&&playful()&&disabledKeys!=allShortcuts;}
     bool allows(Shortcut key)const{
         for(unsigned i=0;i<shortcuts.size();++i)
             if(shortcuts[i].action==key)return !(disabledKeys&(1<<i));
@@ -99,7 +104,7 @@ struct Settings {
         int v=std::clamp(actualSpeed()+sign*change,100,maximum);
         maxSpeed=v==maximum?quickFollow:v;
     }
-    Style style() const{return Style{Pet(pet),outline,shadow,irises[iris]};}
+    Style style() const{return Style{Pet(pet),outline,shadow,irises[iris],mail&&(pet==Ink||pet==Tabby),reduced};}
     static std::wstring file(bool ensure){
         PWSTR directory=nullptr;
         if(FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData,0,nullptr,&directory)))return {};
@@ -113,11 +118,32 @@ struct Settings {
             path=path.substr(0,path.find_last_of(L'\\')+1)+L"settings.ini";
         return path;
     }
-    static constexpr int schema=1;
+    static constexpr int schema=2;
     static int version(const std::wstring& path){
         return int(GetPrivateProfileIntW(L"InkPaw",L"SchemaVersion",0,path.c_str()));
     }
-    static std::wstring snapshot(const std::wstring& path){return path+L".pre-1.15";}
+    enum class Load { Missing, Current, Migrate, ReadOnly };
+    // Hold a shared read handle throughout profile loading. An unreadable
+    // existing INI must never become a "new" profile full of defaults.
+    Load startup(const std::wstring& path){
+        if(path.empty())return Load::ReadOnly;
+        HANDLE fileHandle=CreateFileW(path.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
+        if(fileHandle==INVALID_HANDLE_VALUE){
+            DWORD error=GetLastError();
+            return error==ERROR_FILE_NOT_FOUND||error==ERROR_PATH_NOT_FOUND?Load::Missing:Load::ReadOnly;
+        }
+        int v=version(path);
+        if(v>=0&&v<=schema)load(path);
+        CloseHandle(fileHandle);
+        if(v<0||v>schema)return Load::ReadOnly;
+        return v==schema?Load::Current:Load::Migrate;
+    }
+    static std::wstring previousSettings(const std::wstring& main){
+        auto slash=main.find_last_of(L'\\');
+        if(slash==std::wstring::npos||originalEdition)return {};
+        return main.substr(0,slash+1)+L"settings-original.ini";
+    }
+    static std::wstring snapshot(const std::wstring& path){return path+L".pre-1.16";}
     static bool backup(const std::wstring& path){
         if(path.empty())return false;
         DWORD attributes=GetFileAttributesW(path.c_str());
@@ -154,6 +180,9 @@ struct Settings {
         roll=get(L"Roll",1)!=0;
         precision=get(L"Precision",0)!=0;
         fadeText=get(L"FadeText",1)!=0;sleepLook=get(L"SleepLook",1)!=0;
+        rules.fullScreen=get(L"HideFullScreen",0)!=0;
+        rules.load(path.c_str());
+        mail=get(L"Mail",0)!=0;reduced=get(L"Reduced",0)!=0;contrast=get(L"Contrast",0)!=0;
         disabledKeys=get(L"DisabledKeys",0)&allShortcuts;
         auto readStyle=[&](const wchar_t* sizeName,const wchar_t* colorName){
             int size=get(sizeName,1),color=get(colorName,0);
@@ -169,15 +198,18 @@ struct Settings {
         int n=std::snprintf(data,sizeof(data),
             "[InkPaw]\r\nSchemaVersion=%d\r\nPet=%d\r\nSize=%d\r\nRate=%d\r\nMarker=%d\r\nSleep=%d\r\nEyes=%d\r\n"
             "Outline=%d\r\nShadow=%d\r\nSound=%d\r\nShake=%d\r\nVolume=%d\r\nHotkey=%d\r\nAvoidText=%d\r\nResponse=%d\r\nShortcuts=%d\r\nMaxSpeed=%d\r\nRoll=%d\r\n"
-            "Precision=%d\r\nFadeText=%d\r\nSleepLook=%d\r\nDisabledKeys=%d\r\nDotSize=%d\r\nDotColor=%d\r\nPawSize=%d\r\nPawColor=%d\r\n",
+            "Precision=%d\r\nFadeText=%d\r\nSleepLook=%d\r\nDisabledKeys=%d\r\nDotSize=%d\r\nDotColor=%d\r\nPawSize=%d\r\nPawColor=%d\r\n"
+            "HideFullScreen=%d\r\nMail=%d\r\nReduced=%d\r\nContrast=%d\r\n",
             schema,pet,size,rate,mode,rest,iris,int(outline),int(shadow),int(sound),int(shake),int(volume),hotkey,int(avoidText),response,int(keyFx),maxSpeed,int(roll),
-            int(precision),int(fadeText),int(sleepLook),disabledKeys,dot.size,dot.color,paw.size,paw.color);
+            int(precision),int(fadeText),int(sleepLook),disabledKeys,dot.size,dot.color,paw.size,paw.color,
+            int(rules.fullScreen),int(mail),int(reduced),int(contrast));
         if(n<=0||size_t(n)>=sizeof(data))return false;
+        const std::string payload=std::string(data,size_t(n))+rules.serialize();
         std::wstring tmp=path+L".new";
         HANDLE f=CreateFileW(tmp.c_str(),GENERIC_WRITE,0,nullptr,CREATE_ALWAYS,FILE_ATTRIBUTE_NORMAL,nullptr);
         if(f==INVALID_HANDLE_VALUE)return false;
         DWORD wrote=0;
-        bool ok=WriteFile(f,data,n,&wrote,nullptr)&&int(wrote)==n&&FlushFileBuffers(f);
+        bool ok=WriteFile(f,payload.data(),DWORD(payload.size()),&wrote,nullptr)&&wrote==payload.size()&&FlushFileBuffers(f);
         CloseHandle(f);
         if(ok&&MoveFileExW(tmp.c_str(),path.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH))return true;
         DeleteFileW(tmp.c_str());return false;

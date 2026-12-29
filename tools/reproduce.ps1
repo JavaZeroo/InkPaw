@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([switch]$Original,[switch]$Test)
+param([switch]$Original,[switch]$Test,[switch]$StageRelease)
 $ErrorActionPreference = 'Stop'
 Push-Location (Split-Path -Parent $PSScriptRoot)
 try {
@@ -18,7 +18,7 @@ try {
         }
     }
     Write-Host $version
-    $edition = if ($Original) { 'InkPaw-Original.exe' } else { 'InkPaw.exe' }
+    $edition = if ($Original) { 'asset-check/InkPaw.exe' } else { 'candidate/InkPaw.exe' }
     $out = Join-Path $PWD ('build/repro/' + [Guid]::NewGuid().ToString('N').Substring(0,12))
     $copies = @((Join-Path $out 'a'),(Join-Path $out 'b'))
     # Start each pass with source inputs only. Do not reuse icons, objects or EXEs.
@@ -40,16 +40,34 @@ try {
     }
     # Only the tested copy gets the test harness. The second build must stand alone.
     Copy-Item -LiteralPath tests -Destination $copies[0] -Recurse
-    & (Join-Path $copies[0] 'build.ps1') -Stage -Original:$Original -Quick -Test:$Test
+    if ($Test) { Copy-Item -LiteralPath tools/validate-pulls.cpp -Destination "$($copies[0])/tools" }
+    & (Join-Path $copies[0] 'build.ps1') -Stage -Original:$Original -Quick -Test:$Test -Extended:$Test
     & (Join-Path $copies[1] 'build.ps1') -Stage -Original:$Original
-    $first = Join-Path $copies[0] "build/candidate/$edition"
-    $second = Join-Path $copies[1] "build/candidate/$edition"
+    $first = Join-Path $copies[0] "build/$edition"
+    $second = Join-Path $copies[1] "build/$edition"
     $sha = (Get-FileHash -Algorithm SHA256 -LiteralPath $first).Hash
     if ($sha -ne (Get-FileHash -Algorithm SHA256 -LiteralPath $second).Hash) {
         throw "Different SHA-256 for the two unsigned builds in $out"
     }
     Write-Host "Matched unsigned binaries: $sha  $edition"
     Write-Host "Verified copy: $first"
+    if ($StageRelease) {
+        if ($Original -or !$Test) { throw 'Only the fully tested public build can be staged.' }
+        $version = (Get-Item -LiteralPath $first).VersionInfo.ProductVersion
+        if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Invalid EXE version' }
+        $tag = "v$version"
+        if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -cne $tag) {
+            throw "Tag does not match the tested EXE ($tag)"
+        }
+        $notes = "docs/releases/$tag.md"
+        $text = Get-Content -LiteralPath $notes -Raw -Encoding UTF8
+        if (!$text.StartsWith('# ') -or !$text.Contains($sha.ToLowerInvariant())) {
+            throw "Check the release title and SHA-256 in $notes"
+        }
+        $stage = New-Item -ItemType Directory -Force -Path build/verified
+        Copy-Item -LiteralPath $first -Destination "$stage/InkPaw.exe"
+        Copy-Item -LiteralPath $notes -Destination "$stage/release.md"
+    }
 } finally {
     Pop-Location
 }

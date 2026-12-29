@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([switch]$Test,[switch]$TestPointer,[switch]$Stage,[switch]$Original,[switch]$Quick)
+param([switch]$Test,[switch]$TestPointer,[switch]$Stage,[switch]$Original,[switch]$Quick,[switch]$Extended)
 $ErrorActionPreference = 'Stop'
 Push-Location $PSScriptRoot
 try {
@@ -9,7 +9,7 @@ try {
     $file = 'InkPaw.exe'
     if ($Original) {
         $defines += '-DINKPAW_ORIGINAL'
-        $file = 'InkPaw-Original.exe'
+        # Internal rights check only. Never place a second executable in release.
     }
     $flags = @('-std=c++17','-municode','-DUNICODE','-D_UNICODE','-DNOMINMAX','-D_WIN32_WINNT=0x0A00',
                '-DWINVER=0x0A00','-finput-charset=UTF-8','-Wall','-Wextra','-Wno-missing-field-initializers',
@@ -34,7 +34,7 @@ try {
         $flags += '-specs=build/nomanifest.specs'
     }
     $libs = @('-lgdiplus','-lgdi32','-luser32','-lshell32','-lshcore','-lole32','-luuid','-lwinmm','-ldwmapi','-ladvapi32','-lversion','-lcomdlg32')
-    $dir = if ($Stage) { 'build/candidate' } else { 'release' }
+    $dir = if ($Original) { 'build/asset-check' } elseif ($Stage) { 'build/candidate' } else { 'release' }
     $null = New-Item -ItemType Directory -Force -Path $dir
     $exe = Join-Path $dir $file
     & g++ @flags -mwindows src/main.cpp build/resources.o -o $exe @libs
@@ -45,7 +45,7 @@ try {
         & .\build\check.exe
         if ($LASTEXITCODE) { throw 'Motion and drawing tests failed' }
     }
-    if ($Quick -or ($Original -and $Test)) {
+    if ($Quick -or $Test -or $TestPointer) {
         & g++ @flags tests/candidate.cpp build/resources.o -o build/candidate-check.exe @libs
         if ($LASTEXITCODE) { throw 'Candidate verifier build failed' }
         if ($Original -and $Test) { & .\build\candidate-check.exe $exe --full }
@@ -69,8 +69,15 @@ try {
         & g++ @flags tests/editor-session.cpp build/resources.o -o build/editor-session.exe @libs
         if ($LASTEXITCODE) { throw 'Editor session fixture build failed' }
         & .\build\editor-session.exe
+        if ($LASTEXITCODE -eq 77 -and $Extended) { throw 'Native editor test was skipped in full validation' }
         if ($LASTEXITCODE -eq 77) { Write-Warning 'Native EDIT fixture skipped (private desktop unavailable).' }
         elseif ($LASTEXITCODE) { throw 'Native EDIT interaction test failed' }
+    }
+    if ($Extended) {
+        & g++ @defines -std=c++17 -O3 -ffast-math -static -DUNICODE -D_UNICODE -DNOMINMAX -D_WIN32_WINNT=0x0A00 -DWINVER=0x0A00 -Isrc tools/validate-pulls.cpp -o build/validate-pulls.exe @libs
+        if ($LASTEXITCODE) { throw 'Extended motion verifier build failed' }
+        & .\build\validate-pulls.exe all
+        if ($LASTEXITCODE) { throw 'Extended motion tests failed' }
     }
     Get-Item -LiteralPath $exe | Select-Object FullName,Length
     Write-Output (Get-FileHash -Algorithm SHA256 -LiteralPath $exe).Hash

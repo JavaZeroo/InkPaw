@@ -1,5 +1,37 @@
 #pragma code_page(65001)
 #include <windows.h>
+#include "src/daily-ids.h"
+IDD_DAILY DIALOGEX 0,0,344,260
+STYLE DS_SETFONT | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+EXSTYLE WS_EX_CONTROLPARENT
+CAPTION "墨爪 · 应用规则与辅助功能"
+FONT 9,"Microsoft YaHei UI"
+BEGIN
+    GROUPBOX "按应用切换", -1, 9,5,326,128
+    LTEXT "选择打开的应用或浏览 EXE，切换窗口稳定后自动生效。", -1,18,17,305,12
+    LTEXT "程序(&A)", -1,18,33,42,12
+    COMBOBOX IDC_APPLICATION,61,30,198,112,CBS_DROPDOWNLIST | CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP
+    PUSHBUTTON "浏览…(&B)", IDC_BROWSE_APP,264,29,61,16
+    LTEXT "行为(&M)", -1,18,52,42,12
+    COMBOBOX IDC_BEHAVIOR,61,49,119,74,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    PUSHBUTTON "添加或更新(&S)", IDC_SAVE_RULE,186,48,73,16
+    PUSHBUTTON "移除(&D)", IDC_DELETE_RULE,264,48,61,16
+    LTEXT "规则(&L)", -1,18,70,42,12
+    LISTBOX IDC_RULES,61,67,264,45,LBS_NOTIFY | LBS_NOINTEGRALHEIGHT | WS_BORDER | WS_VSCROLL | WS_TABSTOP
+    AUTOCHECKBOX "全屏时收起宠物（已添加的应用规则优先）(&F)", IDC_FULLSCREEN,18,115,306,14
+    GROUPBOX "常驻与显示", -1,9,137,326,44
+    AUTOCHECKBOX "登录时启动(&T)", IDC_AUTOSTART,18,148,97,14
+    AUTOCHECKBOX "减少动效(&R)", IDC_REDUCED,126,148,91,14
+    AUTOCHECKBOX "高对比度(&H)", IDC_CONTRAST,227,148,99,14
+    LTEXT "减少动效会关闭翻滚、摇晃、音量和快捷键动画，保留走路与拍爪。",-1,18,163,311,14
+    LTEXT "宠物(&P)", -1,12,191,42,12
+    COMBOBOX IDC_PET_PICK,54,188,92,127,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    PUSHBUTTON "暂停跟随", IDC_TOGGLE_PAUSE,153,187,77,17
+    PUSHBUTTON "恢复系统指针(&W)", IDC_RESTORE,235,187,97,17
+    LTEXT "只保存程序文件名。同名应用共用规则。", IDC_STATUS,13,209,317,23
+    PUSHBUTTON "退出墨爪(&X)", IDC_LEAVE,12,234,75,19
+    DEFPUSHBUTTON "完成", IDOK,257,234,75,19
+END
 1 RT_MANIFEST "src/app.manifest"
 1 ICON "assets/inkpaw.ico"
 201 RCDATA "LICENSE"
@@ -13,8 +45,8 @@
 104 RCDATA "assets/squeak.wav"
 #endif
 1 VERSIONINFO
-FILEVERSION 1,15,0,0
-PRODUCTVERSION 1,15,0,0
+FILEVERSION 1,16,0,0
+PRODUCTVERSION 1,16,0,0
 FILEFLAGSMASK 0x3fL
 FILEFLAGS 0x0L
 FILEOS VOS_NT_WINDOWS32
@@ -27,8 +59,8 @@ BEGIN
         BEGIN
             VALUE "ProductName", "墨爪 InkPaw\0"
             VALUE "FileDescription", "墨爪 · 桌面宠物指针\0"
-            VALUE "FileVersion", "1.15.0\0"
-            VALUE "ProductVersion", "1.15.0\0"
+            VALUE "FileVersion", "1.16.0\0"
+            VALUE "ProductVersion", "1.16.0\0"
 #ifdef INKPAW_ORIGINAL
             VALUE "OriginalFilename", "InkPaw-Original.exe\0"
 #else

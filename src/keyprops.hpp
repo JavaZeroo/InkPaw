@@ -5,6 +5,7 @@ namespace ink {
 struct KeyProps {
     Canvas& b;
     const Rig& r;
+    bool post=false;
     static constexpr Color ink=0x251f25,cream=0xfffcf1,gold=0xffbd37,mint=0x70dfc0,rose=0xff8465;
     void card(V c,float w,float h,float radius,float angle,Color fill,float a){
         b.rounded(c,w+1.66f,h+1.66f,radius+1.66f,angle,cream,a);
@@ -95,6 +96,19 @@ struct KeyProps {
         pos=pos+V{2.16f*s,1.5f}*fan+V{1.35f*s,-3.3f}*keep;
         return {pos,s*(.18f+.13f*(1-fan)-.28f*keep),.98f-.20f*keep};
     }
+    void stamp(Page white,float u,float opacity,float a){
+        float press=gate(.20f,.38f,.43f,.66f,u);
+        V seal=white.center+rot({1.34f,1.87f},white.angle);
+        float mark=opacity*sm(.32f,.4f,u);
+        b.dot(seal,2.54f,ink,mark);b.dot(seal,2.f,0xe84a35,mark);
+        b.dot(seal+V{-.43f,-.5f},.72f,cream,mark);
+        float show=a*gate(.08f,.22f,.49f,.68f,u);
+        V stamp=seal-V{0,2.42f+13.6f*(1-press)};
+        b.line(stamp,stamp-V{0,4},2.74f,1.63f,ink,show);
+        b.dot(stamp-V{0,5},2.87f,ink,show);b.dot(stamp-V{0,5},2.12f,rose,show);
+        b.rounded(stamp,4.6f,1.57f,.72f,0,ink,show);
+        b.rounded(stamp,3.91f,.83f,.4f,0,gold,show);
+    }
     void draw(const KeyCue& cue,bool behind){
         if(cue.weight<.002f&&cue.paper.opacity<.002f)return;
         auto what=cue.action;
@@ -114,6 +128,7 @@ struct KeyProps {
             // Keep the same stacking order when paste takes the front page.
             float opacity=cue.paper.origin<0?a:cue.paper.opacity;
             if(opacity>0)sheet(white.center,white.angle,white.size,opacity);
+            if(post&&opacity>0)stamp(white,u,opacity,a);
             break;
         }
         case Shortcut::Paste:{
@@ -126,8 +141,13 @@ struct KeyProps {
             page.y+=1.83f*pop;
             // Keep the sheet above the face at pickup and underneath
             // the approaching wrist at contact, without a second copy.
-            if(behind==(!linked||land>=.64f))
-                sheet(page,from.angle*(1-land),mix(from.size,.98f,land),linked?cue.paper.opacity:a);
+            if(behind==(!linked||land>=.64f)){
+                Page moving{page,from.angle*(1-land),mix(from.size,.98f,land)};
+                sheet(page,moving.angle,moving.size,linked?cue.paper.opacity:a);
+                // Preserve the exact stamp and seal on the handoff frame.
+                if(post&&linked)stamp(moving,cue.paper.origin,cue.paper.opacity,
+                                      r.p.keys.previous.weight);
+            }
             if(!behind&&pop>0)for(float angle:{-.79f,-.16f,.46f}){
                 V v{std::cos(angle)*s,std::sin(angle)};
                 V begin=page+v*7.23f,end=begin+v*2.73f;

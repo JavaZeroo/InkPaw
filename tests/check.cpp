@@ -551,14 +551,16 @@ int testArt(){
     int w=144,h=156;
     std::vector<Color> pixels(w*h),fresh(w*h);
     int count=0,clipped=0,badAlpha=0,missing=0,changed=0;
-    for(int i=0;i<PetCount;++i)for(int clip=0;clip<ClipCount;++clip){
+    for(int i=0;i<PetCount;++i)for(int outfit=0;outfit<=int(i==Ink||i==Tabby);++outfit)
+    for(int clip=0;clip<ClipCount;++clip){
+        Style costume{Pet(i),true,true};costume.mail=outfit!=0;
         unsigned long long h0=0;
         for(int dir=0;dir<8;dir++)for(int j=0;j<9;j++){
             float u=float(j+.2f)/9;
             Pose p=sample(Clip(clip),lengths[clip]*u,dir*pi*.25f);
-            art.paint(pixels.data(),w,h,68,{72,90},p,Style{Pet(i),true,true});
+            art.paint(pixels.data(),w,h,68,{72,90},p,costume);
             // Rendering on a reused canvas must exactly match a blank one.
-            Artist{}.paint(fresh.data(),w,h,68,{72,90},p,Style{Pet(i),true,true});
+            Artist{}.paint(fresh.data(),w,h,68,{72,90},p,costume);
             REQUIRE(fresh==pixels);
             int opaque=0;bool hit=false;
             unsigned long long digest=12671;
@@ -584,7 +586,7 @@ int testArt(){
     std::printf("%d poses, %d changed clips, missing=%d, clipped=%d, invalid premultiplied pixels=%d\n",
                 count,changed,missing,clipped,badAlpha);
     REQUIRE(!missing&&!clipped&&!badAlpha);
-    REQUIRE(changed==PetCount*ClipCount);
+    REQUIRE(changed==(PetCount+2)*ClipCount);
     return 0;
 }
 static int testReusedCanvas(){
@@ -604,6 +606,7 @@ static int testReusedCanvas(){
             if(i==59||i==82)keys.play(Shortcut::Paste,t,-1);
             if(i==113)keys.play(Shortcut::SelectAll,t,-1);
             Style style{Pet(i%PetCount),i%5!=1,i%3!=2};
+            style.mail=(style.pet==Ink||style.pet==Tabby)&&i%4!=0;
             Pose p=sample(Clip(i%ClipCount),lengths[i%ClipCount]*fract(i*.179f),i*.37f);
             if(i%4)p.keys=keys.frame(t);
             float px=i%7==1?208.f:i%3==1?42.f:93.f;

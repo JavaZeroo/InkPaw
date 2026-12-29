@@ -7,6 +7,9 @@ using namespace ink;
 #include "slow-pull.hpp"
 #include "input115.hpp"
 #include "support115.hpp"
+#include "input116.hpp"
+#include "reliable116.hpp"
+#include "rules116.hpp"
 
 static_assert(releasePet(-1)==Ink && releasePet(255)==Ink);
 #ifdef INKPAW_ORIGINAL
@@ -71,6 +74,9 @@ int wmain(int argc,wchar_t** argv){
     CHECK(argc==2 || (argc==3 && !std::wcscmp(argv[2],L"--full")));
     CHECK(verifyEdition(argv[1])==0);
     CHECK(testSupport115()==0);
+    CHECK(testReliable116()==0);
+    CHECK(testInput116()==0);
+    CHECK(testRules116()==0);
     CHECK(testInput115()==0);
     if(argc==2)return testPullTransitions();
     CHECK(testSlowPull()==0);

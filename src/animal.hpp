@@ -9,6 +9,7 @@ struct Style {
     Pet pet=Ink;
     bool outline=true,shadow=true;
     Color eyes=0xf6b93e;
+    bool mail=false,reduced=false;
 };
 struct Coat {Color body,head,farSide,ears,muzzle,inside,nose;};
 constexpr Coat coats[]={
@@ -319,6 +320,36 @@ struct Animal {
             }
         }
     }
+    // The bag lives entirely in projected torso space. No accessory
+    // contributes to the skeleton, foot constraints or cursor target.
+    void satchel(){
+        if(!style.mail||(type!=Ink&&type!=Tabby))return;
+        const float open=1-sm(.04f,.83f,std::max({r.tuck,r.kneel,r.fall,p.ball}));
+        if(open<.01f)return;
+        const float swing=style.reduced?0:r.walk*std::sin(tau*p.phase-.41f);
+        float angle=p.roll-.16f*r.s+.115f*swing;
+        const float side=sm(-.76f,.76f,r.c);
+        // Wrap continuously across the back instead of mirroring at zero yaw.
+        V mid=mix(r.hip,r.breast,.34f)+rot({-3.3f*r.s+5.9f*side*r.c,
+                 1.4f+2.75f*side+.62f*swing},p.roll);
+        auto at=[&](float x,float y){return mid+rot({x,y},angle);};
+        V strap=r.breast+rot({-5.f*r.c,-3.8f},p.roll);
+        constexpr Color edge=0x41242a,leather=0xb9552b,trim=0xffbe56,letter=0xfff7d9;
+        b.stroke(strap,at(-1,-2),1.74f,edge,open);
+        b.stroke(strap,at(-1,-2),1.07f,trim,open);
+        b.rounded(mid,6.95f,5.74f,2.25f,angle,edge,open);
+        b.rounded(mid,6.18f,5.f,1.63f,angle,leather,open);
+        float lift=style.reduced?0:p.sit*gate(.07f,.24f,.36f,.56f,fract(r.t/3.8f));
+        V paper=at(-.3f,-2.86f-4.2f*lift);
+        float slant=angle+.06f+.19f*lift;
+        b.rounded(paper,5.18f,3.1f,.48f,slant,edge,open);
+        b.rounded(paper,4.73f,2.74f,.37f,slant,letter,open);
+        for(float x:{-1.f,1.f})
+            b.stroke(paper+rot({x*4.42f,-2.3f},slant),paper+rot({0,.61f},slant),.33f,leather,open);
+        b.rounded(at(0,1),6.14f,2.43f,1.f,angle,0xdf7634,open);
+        b.stroke(at(-5.51f,1.62f),at(5.51f,1.62f),.47f,leather,open);
+        b.dot(at(0,1.68f),1.8f,edge,open);b.dot(at(0,1.68f),1.12f,trim,open);
+    }
     void paint(){
         drawShadow();
 #ifndef INKPAW_ORIGINAL
@@ -382,6 +413,7 @@ struct Animal {
                 b.arc(first,middle,last,.295f,.037f,0x49464b,.83f*amount,8,true);
             }
         }
+        satchel();
         markings();
         eyes();
     }

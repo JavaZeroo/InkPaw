@@ -47,7 +47,7 @@ static int testSupport115(){
     CHECK(noticeText(201).find(L"Permission is hereby granted")!=std::wstring::npos);
     CHECK(noticeText(202).size()>100);
     auto id=BuildIdentity::read(GetCurrentProcess());
-    CHECK(id.version==L"1.15.0"&&id.same(id));
+    CHECK(id.version==L"1.16.0"&&id.same(id));
     auto old=id;old.version=L"1.13.0";CHECK(!id.same(old));
     old=id;old.filename=originalEdition?L"InkPaw.exe":L"InkPaw-Original.exe";CHECK(!id.same(old));
     CHECK(heartbeatFresh(1819,1000)&&!heartbeatFresh(1820,1000));
@@ -70,9 +70,10 @@ static int testSupport115(){
     a.mainMessage(nullptr,WM_WTSSESSION_CHANGE,WTS_REMOTE_DISCONNECT,0);CHECK(a.suspended());
     a.mainMessage(nullptr,WM_WTSSESSION_CHANGE,WTS_CONSOLE_CONNECT,0);CHECK(!a.suspended());
     FrameStats stats;
-    for(int i=0;i<=805;i++)stats.push(i*.010+1,.002,100);
+    Monitor monitor;monitor.hz=100;
+    for(int i=0;i<=805;i++)stats.push(i*.010+1,.002,monitor,0,FrameStats::Active,100);
     auto report=stats.report(120,1.5f,0);
-    CHECK(stats.count==600&&report.find(L"150%")!=std::wstring::npos);
+    CHECK(stats.groups[0].frames[FrameStats::Active].gaps.count==600&&report.find(L"150%")!=std::wstring::npos);
     CHECK(report.find(L"10.00 ms")!=std::wstring::npos&&report.find(L"2.00 ms")!=std::wstring::npos);
     CHECK(report.find(L'\\')==std::wstring::npos&&report.find(L"Users")==std::wstring::npos);
     unsigned undo=1u<<4,redo=1u<<5;

@@ -1,8 +1,10 @@
-name: Windows candidate verification
+name: Windows verification and release
 
 on:
   pull_request:
   workflow_dispatch:
+  push:
+    tags: ['v*']
 
 permissions:
   contents: read
@@ -10,7 +12,7 @@ permissions:
 jobs:
   replay:
     runs-on: windows-2022
-    timeout-minutes: 35
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -38,5 +40,53 @@ jobs:
           EDITION: ${{ matrix.edition }}
         run: |
           $original = $env:EDITION -eq 'original'
-          $full = $env:GITHUB_EVENT_NAME -eq 'workflow_dispatch'
-          .\tools\reproduce.ps1 -Original:$original -Test:$full
+          $full = $env:GITHUB_EVENT_NAME -ne 'pull_request'
+          $stage = !$original -and $full
+          .\tools\reproduce.ps1 -Original:$original -Test:$full -StageRelease:$stage
+      - name: Pass the verified executable and notes to the release job
+        if: github.event_name == 'push' && matrix.edition == 'personal'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: verified-windows
+          path: |
+            build/verified/InkPaw.exe
+            build/verified/release.md
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+
+  release:
+    needs: replay
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency: release-${{ github.ref }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: verified-windows
+      - name: Publish one InkPaw.exe and verify the public asset
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$(gh api "repos/$GH_REPO/commits/$tag" --jq .sha)" == "$GITHUB_SHA" ]]
+          sha="$(sha256sum InkPaw.exe | cut -d' ' -f1)"
+          grep -Fxq "$sha" release.md
+          title="$(sed -n '1s/^# //p' release.md)"
+          tail -n +3 release.md > body.md
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            gh release create "$tag" InkPaw.exe --verify-tag --title "$title" --notes-file body.md
+          fi
+          gh api "repos/$GH_REPO/releases/tags/$tag" |
+            jq -e --arg sha "sha256:$sha" '
+              .draft == false and .prerelease == false and
+              (.assets | length) == 1 and .assets[0].name == "InkPaw.exe" and
+              .assets[0].state == "uploaded" and .assets[0].digest == $sha'
+          echo "[$tag](https://github.com/$GH_REPO/releases/tag/$tag) · SHA-256 $sha" >> "$GITHUB_STEP_SUMMARY"

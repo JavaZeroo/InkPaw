@@ -14,11 +14,11 @@ struct Artist {
         // In rear views the body naturally occludes the landing and ripple.
         if(contact&&rig.rearTap>0)effects.impact();
         bool keys=extras&&pose.keys.visible();
-        if(keys)KeyProps{canvas,rig}.paint(true);
+        if(keys)KeyProps{canvas,rig,style.mail}.paint(true);
         pet.paint();
         if(contact&&rig.rearTap==0)effects.impact();
         if(extras)effects.fx();
-        if(keys)KeyProps{canvas,rig}.paint(false);
+        if(keys)KeyProps{canvas,rig,style.mail}.paint(false);
     }
 };
 }

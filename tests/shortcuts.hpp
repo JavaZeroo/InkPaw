@@ -6,7 +6,9 @@ static int testPaperHandoff(){
     std::vector<Color> before(w*w),after(w*w);
     int count=0;
     for(float side:{-1.f,1.f})for(Pet kind:petOrder)
-    for(double t:{.033,.16,.37,.52,.71,.92,1.91,2.64,2.75}){
+    for(int outfit=0;outfit<=int(kind==Ink||kind==Tabby);++outfit)
+    for(double t:{.033,.16,.27,.31,.37,.52,.71,.92,1.91,2.64,2.75}){
+        Style style{kind};style.mail=outfit!=0;
         ShortcutPlayer player;
         player.play(Shortcut::Copy,0,side);
         Pose pose;pose.yaw=-.63f*side;
@@ -14,13 +16,13 @@ static int testPaperHandoff(){
         auto from=pose.keys.current;
         REQUIRE(from.action==Shortcut::Copy&&from.paper.opacity>0);
         REQUIRE(player.animating(t)==(t<.72||t>2.56));
-        artist.paint(before.data(),w,w,120,{128,132},pose,Style{kind});
+        artist.paint(before.data(),w,w,120,{128,132},pose,style);
         player.play(Shortcut::Paste,t,-side);
         pose.keys=player.frame(t);
         auto to=pose.keys.current;
         REQUIRE(to.paper.origin==from.u&&to.paper.opacity==from.paper.opacity);
         REQUIRE(to.side==side&&!to.quick&&pose.keys.previous.paper.opacity==0);
-        artist.paint(after.data(),w,w,120,{128,132},pose,Style{kind});
+        artist.paint(after.data(),w,w,120,{128,132},pose,style);
         REQUIRE(before==after); // no jump or duplicate paper even for a mid-lift paste
         for(int i=1;i<90;++i){
             auto f=player.frame(t+i/120.);

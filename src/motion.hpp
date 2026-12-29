@@ -748,7 +748,7 @@ struct Motion {
     bool precise=false,wasBusy=false;
     enum Response { Strike, InStride, Distant };
     Response clickResponse=Strike;
-    bool newPress=false,edgeTap=false;
+    bool newPress=false,edgeTap=false,deferFrameDrag=false;
     bool finishingStep=false,withinReach=false;
     double joined=-100;
     V clickedAt{};
@@ -963,8 +963,6 @@ struct Motion {
         V priorPoint=prev,delta=(at-priorPoint)/scale;prev=at;
         float d=delta.len();
         const float unit=std::max(30.f,petSize);
-        if(taps.count>1&&t<taps.beats[taps.count-1].begin+.10&&
-           (at-clickedAt).len()>=5.f*pressScale)releaseTap(t);
         if(newPress){
             // Immediate feedback comes from the last visible pose, even
             // when press and release both arrive between display frames.
@@ -1017,7 +1015,9 @@ struct Motion {
             resetAim(at);gesture.reset();gentleDue=-100;
             active(t);lastMove=t;
         }
-        if(buttons&&!isDrag)checkDrag(t,at);
+        // A queued report or the button-up position can cancel a stroke
+        // through checkDrag. Motion after release cannot cancel a rebound.
+        if(buttons&&!isDrag&&!deferFrameDrag)checkDrag(t,at);
         if(d>.0001f){
             lastSample=t;
             if(!buttons&&allowShake&&t>cool&&!performing(t)){
@@ -1028,7 +1028,10 @@ struct Motion {
             }
         }
         if(!steer.planted&&!buttons&&t-lastMove>.153)steer.plant(priorPoint,scale);
-        if(isDrag&&steer.engaged&&t-lastMove>.16)steer.restartCourse(priorPoint);
+        // A corner can disarm a previous course while leaving a long,
+        // unconfirmed chord. Expire it after the slow-step timeout so a
+        // one-pixel tremor cannot complete a turn after a full stop.
+        if(isDrag&&t-lastMove>(steer.engaged?.16:.62))steer.restartCourse(priorPoint);
         steer.tempo=response==0?.78f:response==2?1.24f:1.f;
         if(shakeRadius>0&&(t-shaken>=lengths[shakeClip]||
                 (t-lastMove>.17&&t-shaken>.17)||(at-shakeAnchor).len()>scale*shakeRadius))

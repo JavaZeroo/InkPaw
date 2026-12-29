@@ -10,6 +10,10 @@ using namespace ink;
 #include "daily.hpp"
 #include "input115.hpp"
 #include "support115.hpp"
+#include "input116.hpp"
+#include "panel116.hpp"
+#include "reliable116.hpp"
+#include "rules116.hpp"
 #include "backtap.hpp"
 #include "held-route.hpp"
 #include "slow-pull.hpp"
@@ -417,6 +421,9 @@ static int testStationaryActions(){
 static int systemtest(bool testPointer){
     CHECK(testInput115()==0);
     CHECK(testSupport115()==0);
+    CHECK(testReliable116()==0);
+    CHECK(testInput116()==0);
+    CHECK(testRules116()==0);
     CHECK(testTapCadence()==0);
     CHECK(testTapInterruptions()==0);
     CHECK(testMixedInput()==0);
@@ -573,6 +580,7 @@ static int systemtest(bool testPointer){
         0,0,1,1,nullptr,nullptr,module(),&app);
     CHECK(app.panel.window);
     CHECK(testKeyFrames(app,testPointer)==0);
+    CHECK(testPanel116(app)==0);
     Surface surface;
     int identities=0,checked=0;DWORD handles=0;
     for(float dpi:{.75f,1.f,1.25f,1.5f,2.f}){

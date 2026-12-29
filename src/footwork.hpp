@@ -48,7 +48,21 @@ struct Footwork {
         dt=std::clamp(dt,.00001f,.050f);
         if(p.drag>.001f)haul.advance(dt,travel,kind,p);
         else haul={};
-        pins.solve(dt,center,k,kind,p);
+        bool before[]={pins.toes[2].held,pins.toes[3].held};
+        pins.solve(dt,center,k,kind,p,haul);
+        // The contact pass can land a free heel early to support the
+        // body. Align the fast gait to that touchdown and carry the
+        // correction in swayLag so the pelvis and tail do not jump.
+        if(p.drag>.965f&&p.gripping&&haul.careful.weight==0){
+            for(int i=0;i<2;++i)if(!before[i]&&pins.toes[2+i].held){
+                float diff=.5f*i-haul.phase;
+                diff-=std::round(diff);
+                if(diff>.06f&&diff<.45f){
+                    haul.phase=fract(haul.phase+diff);
+                    haul.swayLag=fract(haul.swayLag+diff);
+                }
+            }
+        }
     }
     void plan(double t,V center,float size,Pose& p,Pet kind){
         float dt=float(t-last),k=size/56.f;
