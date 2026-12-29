@@ -81,7 +81,7 @@ foreach ($test in @('120 84 8','240 84 6','120 208 6')) {
 }
 ~~~
 
-视频需要 1.11.0 的源码与 FFmpeg，详见根目录 README。旧问题的原始文件在测试资料的 `replay` 目录，可将其中的 `scenes.cpp` 放到任一版本的源码根目录，以该版本的 `src` 作头文件目录，在空白工作目录中运行编译好的测试程序。它用于比较停靠和追赶，编辑区验证以新版的 `tests/daily.hpp` 与 `tests/editor-session.cpp` 为准。
+[下载 1.11 与 1.12 的对比视频](https://github.com/JavaZeroo/InkPaw/releases/download/v1.12.0/InkPaw-1.12-compare.mp4)。重新制作这段视频需要 1.11.0 的源码与 FFmpeg，详见[开发与验证指南](../docs/development.md)。公开仓库从 1.12.0 开始，编辑区验证见 `tests/daily.hpp` 与 `tests/editor-session.cpp`。
 
 所有路径均为受控输入。中文输入法覆盖范围按候选框预留区模拟。第三方程序的自绘编辑器、不同输入法的弹窗和真实多显示器硬件组合仍可能有差异。
 
