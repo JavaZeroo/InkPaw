@@ -2,6 +2,33 @@
 
 Windows x64 桌面宠物。直接运行 `release/InkPaw.exe`，日常操作见《使用说明.txt》。C++17 和 Win32 实现，使用系统图形接口。资源随程序打包，无需联网。建议使用 Windows 11 或 Windows 10 22H2。
 
+## 1.15.0 拖动、跨屏与常驻
+
+- [候选版说明](distribution.md) 列出个人试用版与原创候选版的构建命令、权利登记和发行前待核事项。内置的 F1 帮助页提供指针试用、列出隐私选项、预览诊断报告并展示许可。
+- [步态](../src/contacts.hpp) 在整数像素报告中断时保留上一段落脚区间。支撑爪还够得着时，等到计划抬脚再离地。后腿临时补步最长 60 ms，避免与另一后腿的下一次计划抬升重叠。步态相位的修正分散到后续帧，让髋部和尾巴保持连续。
+- [输入](../src/application.hpp) 根据按下事件的位置确定 DPI。鼠标抬起前保持这个判定尺度，身体继续平滑缩放。原始消息保留事件时间和坐标，轮询只补遗漏边沿。超过 280 ms 的过期按下不补播，过期抬起可以解除按住状态。
+- [回放工具](../tools/validate-pulls.cpp) 文件头列出了独立编译命令。省略参数可运行完整的纵向、斜向、临界速度和不规则采样回放。检查最终绘制骨架中每只支撑爪与首次锚点的偏差、连续贴地两帧的位移，超过 0.0025 物理像素即失败。另测后脚错步、支撑空档和过短落脚间隔。
+- [输入测试](../tests/input115.hpp) 覆盖不同 DPI 下的点击、拖动、按住返回原屏、两次绘制之间的往返及排队双击。[常驻测试](../tests/support115.hpp) 覆盖迁移失败、跳过引导、模拟守护进程超时、会话暂停和快捷键过滤。测试不隐藏实际桌面指针。
+- 已有旧版时，打开新版 EXE 后会显示两个版本号。选择「否」保留旧进程。切换时等待旧进程退出后重新取得单实例锁，失败时不强制结束进程。首次写入新格式前创建同名 `.pre-1.15` 快照，无法备份时不覆盖原文件。高于当前格式的设置也不会被覆盖。
+
+### 性能复测
+
+```powershell
+.\build\candidate\InkPaw.exe --benchmark 120 84 6 ink 0
+.\build\candidate\InkPaw.exe --benchmark 120 84 6 ink 1
+.\build\candidate\InkPaw.exe --benchmark 120 84 6 ink 2
+.\build\candidate\InkPaw.exe --benchmark 120 168 6 ink 2 200
+```
+
+参数依次是目标帧率、实际绘制尺寸（物理像素）、时长（秒）、角色、指针模式和模拟缩放百分比。指针模式 0、1、2 分别为系统指针、圆点和爪印。最后一行模拟 84 逻辑像素在 200% 下的绘制负载。基准测试不会移动或替换实际系统指针。程序输出提交速度、首帧提交耗时、帧间隔、工作耗时、单核 CPU 占比、工作集、GDI 句柄和落脚结果。提交速度受系统调度影响，不能作为显示器实显帧率或端到端输入延迟。有效落脚样本为零也会返回失败。
+
+在实际桌面跑长时间观察时，启动候选版，找到主进程的 PID，再运行下方命令。脚本只读进程计数器，默认持续 8 小时，每 30 秒写出一条采样。分开记录运行中的工作、待机及睡眠时段。将混合屏幕、中文输入法、低配设备、暂停、锁屏、重启资源管理器和恢复指针安排在有人工观察的交互环境中。
+
+```powershell
+$inkId = [int](Read-Host '墨爪主进程 PID')
+.\tools\observe.ps1 -ProcessId $inkId | Set-Content -Encoding utf8 -Path .\build\inkpaw-soak.csv
+```
+
 ## 1.14.0 连点、拖动与输入避让
 
 用 `./build.ps1 -Stage -Test` 编译并回放测试。可执行文件位于 `build/candidate/InkPaw.exe`。试用时先退出原来的托盘进程。两个版本共用本地偏好和单实例限制。
@@ -62,24 +89,28 @@ python tools/interaction-film.py build/v113/src build/InkPaw-1.14.0-preview.mp4
 
 ## 复现首页动画
 
-在 Windows 上准备 MinGW-w64、Python 3 和支持 libx264 的 FFmpeg。将 `ffmpeg` 加入 PATH 或用环境变量 `FFMPEG` 指定可执行文件。以下命令在项目根目录运行。
+在 Windows 上准备 MinGW-w64、Python 3 和支持 libx264 的 FFmpeg。将 `ffmpeg` 加入 PATH 或用环境变量 `FFMPEG` 指定可执行文件。在项目根目录运行以下命令，生成横幅、三个动作卡片和宠物图鉴。
 
 ```powershell
-# 用当前版本生成横幅、三段互动演示和宠物图鉴
 python tools/showcase.py
-
-# 可选，准备旧版源码，同时生成对比动图和完整视频
-git worktree add --detach build/v1122 v1.12.2
-python tools/showcase.py --compare build/v1122/src
 ```
 
-动图存放在 `docs/media`。加上 `--compare` 后，工具还会生成首页的 `continuity.gif` 和 `build/showcase/InkPaw-1.13.0-compare.mp4`。已有旧版源码时，直接传入它的 `src` 路径即可。只想重建对比视频与动图，可单独运行
+要同时生成 1.14.0 与 1.15.0 的对照动图和视频，需要[1.14 试用版源码](https://github.com/JavaZeroo/InkPaw/commit/7e68af7b43fcb11e831c0a1d13f9e8c9d962df99)。该版本作为对照基线保留在 Git 历史中。请使用完整克隆，在首次回放时创建它的独立工作目录。
 
 ```powershell
-python tools/continuity-film.py build/v1122/src build/InkPaw-1.13.0-compare.mp4 docs/media/continuity.gif
+git worktree add --detach build/v114 7e68af7b43fcb11e831c0a1d13f9e8c9d962df99
+python tools/showcase.py --compare build/v114/src
 ```
 
-[回放工具](../tools/continuity-film.cpp)让两个版本分别运行原生动画引擎，逐帧核对 120 Hz 的指针坐标和按键事件。前两段演示短距离停步与单击，也用于首页半速动图。随后依次演示屏幕交界处微移、跨屏拖动和复制后连续粘贴。前三段为半速，后两段为原速。视频为 1280 × 720、60 帧/秒、无声。整个过程使用预设输入和模拟屏幕，不会移动系统光标或录制桌面。
+首页图片写入 `docs/media`，视频写入 `build/showcase-115/InkPaw-1.15.0-compare.mp4`。如果已经下载本版对照视频，只需运行下面的命令就能从视频中提取首页动图。
+
+```powershell
+python tools/pull-film.py --from-video release/InkPaw-1.15.0-compare.mp4 --gif docs/media/pull-compare.gif
+```
+
+[对照工具](../tools/pull-film.cpp)分别用两个版本的动画引擎驱动同一只 40 px 黑猫，逐帧核对鼠标坐标和按键状态。前两段以原速和四分之一倍速显示向下慢拖，彩环标记承重后脚。后两段演示跨屏后立即按下，沿新屏移动 8 个物理像素再松手。视频为 1280 × 720、60 帧/秒、无声。回放使用合成输入和模拟屏幕，不会移动系统光标或录制桌面。详见[1.15 验证记录](validation-1.15.md)。
+
+如需复现旧版示例，请按 [1.13.0 的动图说明](https://github.com/JavaZeroo/InkPaw/blob/v1.13.0/docs/development.md#复现首页动画)在对应标签下运行。
 
 ## 1.12.0 的变化（历史版本）
 

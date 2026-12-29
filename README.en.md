@@ -2,32 +2,41 @@
 
 A tiny desktop pet for Windows 10 and 11 (x64). It follows your cursor, pats the spot you click, and steps out of the way when you type.
 
-[**Download InkPaw.exe**](https://github.com/JavaZeroo/InkPaw/releases/latest/download/InkPaw.exe) · [v1.13.0 notes and SHA-256](https://github.com/JavaZeroo/InkPaw/releases/tag/v1.13.0) · [简体中文](README.md)
+[**Download InkPaw.exe**](https://github.com/JavaZeroo/InkPaw/releases/latest/download/InkPaw.exe) · [v1.15.0 notes and SHA-256](https://github.com/JavaZeroo/InkPaw/releases/tag/v1.15.0) · [简体中文](README.md)
 
-![A black cat chases the pointer, taps it, rolls over and sits down to paste a note](docs/media/inkpaw.gif)
+![An orange tabby drags the pointer, doubles back for two quick taps, then sits down](docs/media/inkpaw.gif)
 
-InkPaw runs offline as a single portable executable. The interface is in Simplified Chinese. A fresh install starts with Luo Xiaohei. Click the cat in the notification area and open **外观** to choose a different pet or keep the regular Windows pointer with **系统指针**.
+InkPaw runs offline as a single portable executable. The interface is in Simplified Chinese. A fresh install starts with the black cat and your regular Windows pointer.
 
-| Tap from behind | Make room for text | React to shortcuts |
+| Drag slowly | Make room for text | React to shortcuts |
 | :---: | :---: | :---: |
-| ![A black cat lifts its left forepaw and taps the pointer inside its silhouette](docs/media/back-tap.gif) | ![The black cat walks out of a text field](docs/media/typing.gif) | ![The tabby copies a note, pastes it twice and saves it](docs/media/shortcuts.gif) |
+| ![A brown puppy holds the pointer with its front paws and walks with its hind legs](docs/media/dragging.gif) | ![The black cat walks out of a text field](docs/media/typing.gif) | ![The tabby copies a note, pastes it twice and saves it](docs/media/shortcuts.gif) |
 
 ## Getting started
 
-- Double-click `InkPaw.exe` to launch it, or extract the [portable ZIP with instructions](https://github.com/JavaZeroo/InkPaw/releases/download/v1.13.0/InkPaw-1.13.0-win64.zip). To update, exit the old version from the tray first. Settings stay in `%LOCALAPPDATA%\InkPaw\settings.ini`.
-- Press <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>P</kbd> to pause or resume. Right-click the tray icon for the same command or choose **退出墨爪** to quit.
-- Under **偏好设置**, adjust follow speed, turn off scroll-wheel rolls or change the pause shortcut. Use **试玩场** to try dragging a ball of yarn.
-- The executable is unsigned. Run `Get-FileHash .\InkPaw.exe -Algorithm SHA256` in PowerShell and compare the result with `SHA256SUMS.txt` from the matching release.
+1. Pick [InkPaw.exe](https://github.com/JavaZeroo/InkPaw/releases/latest/download/InkPaw.exe) for all nine pets and four sound effects, or [InkPaw-Original.exe](https://github.com/JavaZeroo/InkPaw/releases/latest/download/InkPaw-Original.exe) for eight pets without Luo Xiaohei or pet sounds. The [portable ZIP](https://github.com/JavaZeroo/InkPaw/releases/download/v1.15.0/InkPaw-1.15.0-win64.zip) includes the nine-pet version and instructions in Chinese.
+2. Double-click the EXE. If an older version is running, confirm the switch to close it cleanly. Choose a pet under **外观**. Press <kbd>F1</kbd> in settings to try a dot or paw print before applying it to your desktop.
+3. Closing settings leaves the pet running. Press <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>P</kbd> to pause or resume. Right-click the tray icon to restore the Windows pointer (**恢复系统指针**) or quit (**退出墨爪**).
 
-## What's new in 1.13.0
+Both executables are unsigned. Run `Get-FileHash .\InkPaw.exe -Algorithm SHA256` in PowerShell, substituting your filename, and compare it with [SHA256SUMS.txt](https://github.com/JavaZeroo/InkPaw/releases/download/v1.15.0/SHA256SUMS.txt).
 
-Both cats follow the same mouse movements at half speed. Watch the one on the right keep its heading when the pointer stops. In the second clip, watch its left paw land on the gold dot as it finishes the step.
+## What's new in 1.15.0
 
-[![Version 1.12.2 on the left turns around and later misses the tap. Version 1.13.0 on the right keeps its heading and taps the dot.](docs/media/continuity.gif)](https://github.com/JavaZeroo/InkPaw/releases/download/v1.13.0/InkPaw-1.13.0-compare.mp4)
+Watch the two hind paws as the cat pulls the cursor down the screen. The rings mark the supporting paws. Each dot below the cat records a landing. In the 1.14 preview on the left, two adjacent dots of the same color mean the same paw landed twice. On the right, the colors alternate.
 
-[Download the full comparison at 60 fps](https://github.com/JavaZeroo/InkPaw/releases/download/v1.13.0/InkPaw-1.13.0-compare.mp4) · [Recreate the animations](docs/development.md#复现首页动画)
+[![Identical drag at full speed and quarter speed. The 1.14 preview has three repeat landings and 1.15 has none.](docs/media/pull-compare.gif)](https://github.com/JavaZeroo/InkPaw/releases/download/v1.15.0/InkPaw-1.15.0-compare.mp4)
 
-The full video also shows the pet moving between displays at 100% and 150% scaling. Its size changes gradually once its body crosses the boundary. In the last scene, copy a note and paste it twice. The cat carries the same note into the first paste and makes a quicker gesture on the second.
+[Full comparison at 60 fps](https://github.com/JavaZeroo/InkPaw/releases/download/v1.15.0/InkPaw-1.15.0-compare.mp4) · [Replay results](docs/validation-1.15.md) · [Recreate the demos](docs/development.md#复现首页动画)
+
+The second half shows what happens when you click immediately after crossing between displays. The pet uses the scale of the display where you pressed the button throughout that gesture. Its body changes size gradually. In 168 simulated crossings, the animation classified clicks and drags correctly in both directions.
+
+Upgrading from 1.13 also brings double-tap reactions, a softer fade as the pet leaves a text field, individual shortcut toggles, and three work modes. Try **精细操作** for precision work or **演示** to hide the pet while presenting.
+
+## Settings and privacy
+
+The personal edition keeps preferences in `%LOCALAPPDATA%\InkPaw\settings.ini` and saves a `.pre-1.15` backup before migrating older settings. The original edition imports compatible preferences once, then uses `settings-original.ini` in the same directory.
+
+InkPaw checks enabled shortcut keys, text field bounds and output volume changes locally. It does not read the clipboard or the text you type. In settings, press F1 to preview an optional local report with the version, display scale, refresh rate and recent frame timings. Nothing is uploaded automatically.
 
 ## How it works
 
@@ -48,7 +57,7 @@ Install x86_64 MinGW-w64 with UCRT and make sure `g++` and `windres` are on your
 .\release\InkPaw.exe
 ```
 
-Use `.\build.ps1 -Stage -Test` to build a separate copy and run the tests. The optional [showcase generator](tools/showcase.py) uses Python 3, FFmpeg and synthetic inputs to render these demos with the desktop engine.
+Use `.\build.ps1 -Stage -Test` to build a separate copy and run the tests. Add `-Original` for the eight-pet edition. See the [build and distribution notes](docs/distribution.md) for reproducible builds. The optional [showcase generator](tools/showcase.py) uses Python 3, FFmpeg and synthetic inputs to render these demos with the desktop engine.
 
 ## License
 

@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/media/inkpaw.gif" width="100%" alt="墨爪 InkPaw · 罗小黑追上鼠标，拍中圆点，打个滚，再坐下贴纸条" />
+  <img src="docs/media/inkpaw.gif" width="100%" alt="墨爪 InkPaw 1.15.0 · 橘猫抓住金色圆点慢慢走，松开后折返，双击拍爪，坐下看你" />
 </p>
 
 <p align="center">
@@ -9,34 +9,41 @@
   &nbsp; · &nbsp; <a href="README.en.md">English</a>
 </p>
 
-<p align="center"><a href="https://github.com/JavaZeroo/InkPaw/releases/tag/v1.13.0"><strong>v1.13.0</strong></a>　·　Windows 10 / 11 x64　·　单文件约 1.31 MiB　·　免费开源　·　离线运行</p>
+<p align="center"><a href="https://github.com/JavaZeroo/InkPaw/releases/tag/v1.15.0"><strong>v1.15.0</strong></a>　·　Windows 10 / 11 x64　·　单文件 1.37 MiB　·　免费开源　·　离线运行</p>
 
-**墨爪** 是一只住在鼠标旁边的桌面宠物。轻轻挪动鼠标，它会慢慢踱步。快速划过屏幕，它会迈开步子追上来。往上移动再单击，它会背对你抬起左爪，拍在鼠标落点上。等一会儿，它还会坐下，回头看你。
+**墨爪** 是一只住在鼠标旁边的桌面宠物。你慢慢拖动文件，它就伸出前爪抓住，后脚一步一步跟着走。你双击，它连拍两下。等你开始打字，它会走到旁边，给正在写的那行字留出空间。
 
-| 背身也能拍爪 | 打字时让开 | 快捷键小动作 |
+| 按住慢慢拖 | 打字时让开 | 快捷键小动作 |
 | :---: | :---: | :---: |
-| ![罗小黑背对你抬起左爪，拍下后自然收爪](docs/media/back-tap.gif) | ![黑猫走出便笺，等输入结束再回来](docs/media/typing.gif) | ![橘猫复制一张纸条，连续粘贴两次，再收进文件夹](docs/media/shortcuts.gif) |
-| 单击或连点时，后脚站在原地 | 编辑、选字和滚动时留在框外 | 连续粘贴，第二次拍得更快 |
+| ![小棕狗用前爪按着金色圆点，后腿交替迈步](docs/media/dragging.gif) | ![黑猫走出便笺，等输入结束再回来](docs/media/typing.gif) | ![橘猫复制一张纸条，连续粘贴两次，再收进文件夹](docs/media/shortcuts.gif) |
+| 前爪抓住，后脚轮流蹬地 | 选字和滚动时留在框外 | 连续粘贴，第二次拍得更快 |
 
 ## 把它带到桌面
 
-1. [下载 EXE](https://github.com/JavaZeroo/InkPaw/releases/latest/download/InkPaw.exe) 后双击运行，也可以下载[带说明的便携包](https://github.com/JavaZeroo/InkPaw/releases/download/v1.13.0/InkPaw-1.13.0-win64.zip)。更新前先从托盘退出旧版，原有设置会保留。
-2. 在「外观」里挑一只宠物，调整大小。喜欢保留 Windows 箭头就选「系统指针」，也可以选圆点、爪印或仅宠物。
-3. 关闭设置窗口后，墨爪会留在通知区域。单击托盘图标可重新打开设置，右键可以切换宠物、暂停或退出。
+| 下载 | 包含内容 |
+| --- | --- |
+| [**InkPaw.exe**](https://github.com/JavaZeroo/InkPaw/releases/latest/download/InkPaw.exe) | 个人试用版，含 9 只宠物和 4 种音效。也可下载[带说明的便携包](https://github.com/JavaZeroo/InkPaw/releases/download/v1.15.0/InkPaw-1.15.0-win64.zip) |
+| [InkPaw-Original.exe](https://github.com/JavaZeroo/InkPaw/releases/latest/download/InkPaw-Original.exe) | 原创候选版，含 8 只宠物，无罗小黑和宠物音效。两版的跟随和点击动作相同 |
+
+1. **双击运行。** 首次使用会看到黑猫和原来的 Windows 箭头。已有旧版运行时，确认版本号再切换，旧设置会保留。
+2. **选一只宠物。** 在「外观」里换宠物、调整大小。在设置窗口按 <kbd>F1</kbd>，可以先试试圆点和爪印。按 <kbd>Esc</kbd> 返回，或将喜欢的指针应用到桌面。
+3. **收起到托盘。** 关闭设置窗口后，单击托盘图标可重新打开。右键可暂停、恢复系统指针或退出墨爪。
 
 ![黑猫、橘猫、罗小黑、小棕狗、巴哥、腊肠犬、金毛、仓鼠和灰兔](docs/media/pets.png)
 
 **临时暂停**　默认按 <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>P</kbd>，再按一次继续。若快捷键已被占用，可在「偏好设置」改用 <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>P</kbd>。
 
-## 1.13.0 · 收住脚步，顺势拍一爪
+## 1.15.0 · 看看后脚怎么换步
 
-两只猫收到完全相同的鼠标操作。左边是 1.12.2，右边是 1.13.0。先看鼠标停下后，哪只猫又掉了头。再盯着金色圆点，看谁在收步时拍中了它。
+左右两只黑猫走的是同一条路线。彩环标出正在承重的后脚，下方的圆点按落地顺序排列。先看原速，再看四分之一倍速。左侧偶尔会出现两个相邻的同色圆点，右侧的两种颜色交替出现。
 
-[![同一组鼠标操作的半速回放。右侧小猫保持朝向，在后脚站稳后用左爪拍中圆点](docs/media/continuity.gif)](https://github.com/JavaZeroo/InkPaw/releases/download/v1.13.0/InkPaw-1.13.0-compare.mp4)
+[![左侧 1.14.0 试用版出现三次同脚连踩，右侧 1.15.0 的两只后脚交替落地](docs/media/pull-compare.gif)](https://github.com/JavaZeroo/InkPaw/releases/download/v1.15.0/InkPaw-1.15.0-compare.mp4)
 
-[下载完整对比视频 · 60 帧/秒](https://github.com/JavaZeroo/InkPaw/releases/download/v1.13.0/InkPaw-1.13.0-compare.mp4)　·　[更新记录与校验值](https://github.com/JavaZeroo/InkPaw/releases/tag/v1.13.0)　·　[复现动图](docs/development.md#复现首页动画)
+[下载完整对比视频 · 60 帧/秒](https://github.com/JavaZeroo/InkPaw/releases/download/v1.15.0/InkPaw-1.15.0-compare.mp4)　·　[测试结果](docs/validation-1.15.md)　·　[复现动图](docs/development.md#复现首页动画)
 
-完整版还演示了两个细节。把鼠标从 100% 缩放的屏幕拖到 150% 的屏幕，等猫身也过了分界线，它才会逐渐变大。按下 <kbd>Ctrl</kbd> + <kbd>C</kbd>，稍等片刻再按 <kbd>Ctrl</kbd> + <kbd>V</kbd>，小猫会把刚才那张纸贴下去。
+**跨屏后立即点击。** 视频后半段演示了同样的 8 个物理像素为什么会触发不同动作。刚跨进 200% 缩放的屏幕就按下，移动 8 像素再松手，小猫会拍一下。反向跨进 100% 的屏幕做相同操作，它会跟着拖动。判断依据是按下时所在屏幕的缩放比例，猫的身体仍会平滑地变大或变小。
+
+**从 1.13 升级**，还能体验到双击回弹、短拖收爪、输入避让时淡出和熟睡时抬眼回应。设置左下角可在「日常」「精细操作」「演示」之间切换。
 
 ## 试试这几件事
 
@@ -52,9 +59,11 @@
 <details>
 <summary><strong>输入、隐私与指针恢复</strong></summary>
 
-墨爪使用鼠标位置、按键状态、焦点控件和编辑区边界驱动动画，不读取剪贴板或输入框正文，不保存键入内容。快捷键动画可关闭。部分自绘编辑器没有提供可靠的边界，避让效果可能不同。
+墨爪使用鼠标位置、按键状态、焦点控件和编辑区边界驱动动画，不读取剪贴板或输入框正文，不保存键入内容。可单独关闭快捷键动画、输入避让和输出音量反应。部分自绘编辑器没有提供可靠的边界，避让效果可能不同。按 F1 可预览版本、显示缩放和帧统计，确认后保存到本地，程序不会自动上传。
 
-选择圆点、爪印或仅宠物时，程序会临时隐藏普通系统箭头。任务管理器里可能有两个 InkPaw 进程，辅助进程负责在主程序退出或无响应时恢复指针。设置保存在 `%LOCALAPPDATA%\InkPaw\settings.ini`，程序不会自行添加开机启动项。
+选择圆点、爪印或仅宠物时，程序会临时隐藏普通系统箭头。任务管理器里可能有两个 InkPaw 进程，辅助进程负责在主程序退出或无响应时恢复指针。程序不会自行添加开机启动项。
+
+个人版设置保存在 `%LOCALAPPDATA%\InkPaw\settings.ini`，首次升级旧格式时会备份为 `settings.ini.pre-1.15`。原创版首次导入可用偏好，之后单独使用 `settings-original.ini`。如需回退，请先退出墨爪，按[使用说明](使用说明.txt)恢复设置。
 
 </details>
 
@@ -80,14 +89,14 @@ Set-Location InkPaw
 .\release\InkPaw.exe
 ```
 
-程序运行时可用 `.\build.ps1 -Stage -Test` 构建到 `build\candidate\` 并运行测试。动画由 C++17 和 Win32 实时绘制，首页动图使用同一套代码和预设输入生成。
+运行 `.\build.ps1 -Stage -Test` 可在 `build\candidate\` 生成一个独立副本并运行测试。加上 `-Original` 可构建原创候选版。[构建与分发说明](docs/distribution.md)列出了编译器版本、双构建步骤和两版的素材范围。
 
 | 想了解什么 | 从这里开始 |
 | --- | --- |
 | 如何追赶鼠标、缓和细小抖动 | [跟随与停靠](src/pointer.hpp) · [动作与转向](src/motion.hpp) |
 | 后脚怎样踩住屏幕上的同一点 | [步幅与换脚](src/footwork.hpp) · [支撑点约束](src/contacts.hpp) |
 | 身体姿态与背身拍爪 | [骨架投影](src/rig.hpp) · [背身专项测试](tests/backtap.hpp) |
-| 收步拍爪和跨屏缩放 | [屏幕与体型](src/tracking.hpp) · [动作衔接测试](tests/continuity.hpp) |
+| 慢拖、跨屏和双击回放 | [步态验证](tools/validate-pulls.cpp) · [按键与屏幕缩放](tests/input115.hpp) |
 | 本地测试与动图生成 | [开发指南](docs/development.md) · [演示工具](tools/showcase.py) |
 
 欢迎在 [Issues](https://github.com/JavaZeroo/InkPaw/issues) 留下反馈。遇到动作异常时，请附上宠物、大小、显示缩放、刷新率和能复现问题的操作。

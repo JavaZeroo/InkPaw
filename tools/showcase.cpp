@@ -43,15 +43,28 @@ struct Story {
                 if(f==at||f==at+9)app.mouseButton(t,1,f==at,pointer);
             };
             RECT field{};
-            if(scene==0){
-                float a=sm(28,116,float(f)),b=sm(298,407,float(f)),c=sm(426,466,float(f));
-                pointer=origin+vec(point({144*a-153*b+9*c,-19*a-8*b+27*c}));
-                click(145);
-                if(f==215)app.wheel(t,120,pointer);
-                if(f==680)app.react(Shortcut::Copy,t,false);
-                if(f==796)app.react(Shortcut::Paste,t,false);
-            }else if(scene==1){
-                click(42);click(158);click(194);
+            if(scene==0||scene==1){
+                // Ramp into a steady pull with one-pixel mouse reports.
+                // Keep the camera still, including while the pet brakes.
+                const float start=24,finish=scene==0?308:265,edge=24;
+                float x=std::clamp(f-start,0.f,finish-start);
+                float u=x<edge?x*x/(2*edge):x-edge/2;
+                if(x>finish-start-edge){
+                    float remaining=finish-start-x;
+                    u=finish-start-edge-remaining*remaining/(2*edge);
+                }
+                float pull=u/(finish-start-edge);
+                float back=sm(finish+64,finish+166,float(f));
+                if(scene==0)pointer=origin+vec(point({168*(pull-back),-12*(pull-back)}));
+                else{
+                    // Loop around the landing spot so the next pass starts
+                    // with a short, forward approach to the gripped dot.
+                    float approach=sm(finish+174,finish+237,float(f));
+                    pointer=origin+vec(point({138*pull-191*back+53*approach,
+                                              9*(pull-back)-26*(back-approach)}));
+                }
+                if(f==24||f==finish+16)app.mouseButton(t,1,f==24,pointer);
+                if(scene==0){click(521);click(539);}
             }else if(scene==2){
                 if(f>=45&&f<319)field={816,548,1104,636};
                 app.writing.s.box=field;
@@ -78,27 +91,28 @@ struct Film {
         Painter g(background.dc,1);
         g.g.Clear(Painter::rgb(paper));
         if(id==0){
-            // Leave the full right half clear for a chasing and rolling cat.
-            story.reset(XiaoHei,.72f);
-            g.disk(809,138,307,leaf);
+            story.reset(Tabby,.72f);
+            constexpr Color pine=0x133f39,honey=0xffce78,meadow=0xe1f2e5;
+            g.g.Clear(Painter::rgb(pine));
+            g.disk(1012,159,514,meadow);
             for(int i=0;i<17;i++)for(int j=0;j<9;j++){
-                float x=519+34*i,y=22+34*j;
-                if((V{x,y}-V{809,138}).len()<285)g.disk(x,y,1.5f,0xb3d5ae);
+                float x=522+34*i,y=24+34*j;
+                if((V{x,y}-V{1012,159}).len()<498)g.disk(x,y,1.55f,0xbddcc5);
             }
-            g.spark(542,86,19,green);g.spark(570,57,9,green);
-            g.spark(1000,232,23,accent);g.spark(1032,208,10,accent);
-            g.disk(72,74,12,green);
-            for(V v:{V{58,62},V{69,54},V{82,56},V{90,67}})g.disk(v.x,v.y,5.1f,green);
-            g.label(L"WINDOWS DESKTOP PET",{105,43,270,49},19,green,true);
-            g.fill({371,49,102,37},green,18.5f);
-            g.label(L"v1.13.0",{371,48,102,37},19,cream,true,1);
-            g.label(L"墨爪",{47,86,185,111},77,dark,true);
-            g.label(L"InkPaw",{220,92,331,105},67,green,true);
-            g.label(L"跟着鼠标跑，点一下就拍爪。",{53,204,455,55},30,dark);
+            g.spark(586,90,18,green);g.spark(612,69,9,green);
+            g.spark(1019,260,20,accent);g.spark(1046,239,9,accent);
+            g.disk(72,74,12,honey);
+            for(V v:{V{58,62},V{69,54},V{82,56},V{90,67}})g.disk(v.x,v.y,5.1f,honey);
+            g.label(L"WINDOWS DESKTOP PET",{105,43,270,49},19,meadow,true);
+            g.fill({371,49,102,37},honey,18.5f);
+            g.label(L"v1.15.0",{371,48,102,37},19,pine,true,1);
+            g.label(L"墨爪",{47,86,185,111},77,cream,true);
+            g.label(L"InkPaw",{220,92,331,105},67,honey,true);
+            g.label(L"按住鼠标，看看它怎么迈步。",{53,204,455,55},30,meadow);
         }else if(id==1){
-            story.reset(XiaoHei,pi);
+            story.reset(Brown,pi*.5f);
             for(int x=18;x<w;x+=30)for(int y=16;y<h;y+=30)g.disk(x,y,1.35f,0xdddcca);
-            g.spark(98,60,10,accent);g.spark(304,158,14,green);
+            g.spark(68,58,12,accent);g.spark(326,61,9,green);
         }else if(id==2){
             story.reset(Ink,-.36f);
             g.g.Clear(Painter::rgb(0xe1eee6));
@@ -143,9 +157,9 @@ struct Film {
             // Prime the loop with one copy of the actual input, so the
             // first frame inherits the final heading and settled feet.
             story.advance(scene,period+f,period);
-            V base{716,234};
-            float scale=1.6f;
-            if(scene==1){scale=1.47f;base={192,178};}
+            V base{707,237};
+            float scale=1.55f;
+            if(scene==1){scale=1.18f;base={118,182};}
             if(scene==2){
                 scale=1;base={192,205};
                 Painter g(frame.dc,1);
@@ -183,7 +197,7 @@ struct Film {
 };
 int render(int scene){
     // scene, width, height, frame count and simulation ticks per frame.
-    constexpr int clips[][5]={{0,1088,320,232,4},{1,384,268,76,4},{2,384,268,120,4},
+    constexpr int clips[][5]={{0,1088,320,232,4},{1,384,268,129,4},{2,384,268,120,4},
                               {3,384,268,108,4},{4,1080,190,1,1}};
     if(scene<0||scene>=int(std::size(clips)))return 2;
     const auto& c=clips[scene];
