@@ -12,7 +12,7 @@ static int testPixelReports(){
     for(int route=0;route<2500;++route){
         int hz=rates[route%7],poll=reports[route/175%4];
         float angle=(random()-.5f)*tau,rate=.045f+random()*.07f;
-        Pet kind=route%2?XiaoHei:Pet((route/2)%PetCount);
+        Pet kind=route%2?Tabby:Pet((route/2)%PetCount);
         Monitor mon;mon.screen=mon.work={-7000,-3000,7000,3000};
         V a{-100,0};
         Motion m;Follow f;m.start(0,a,angle);m.rest=0;m.response=route%3;
@@ -70,13 +70,13 @@ static int testGripRelease(){
             if(first<0||j<stop)at=vec(point(a+forward(angle)*(float(t)*size*rate)));
             if(j==release)m.button(t,1,false,at);
             Pose p=f.sample(m,t,at,1,false,size,quickFollow);
-            V c=f.next(t,at,p,mon,size,XiaoHei);
+            V c=f.next(t,at,p,mon,size,Ink);
             if(first<0&&p.gripping&&p.drag>.999f){
                 first=j;stop=j+3*hz;release=stop+2*hz;
             }
             if(first<0)continue;
             if(j>release+hz)break;
-            pins.observe(p,XiaoHei,c,size,routes,t);
+            pins.observe(p,Ink,c,size,routes,t);
             if(j<first+hz)continue;
             auto& foot=p.ground.contact;
             bool down=foot[2].support||foot[3].support;

@@ -6,7 +6,7 @@ static int testHeldRoutes(){
     int routes=0,runs=0,quantized=0,still=0,edges=0;
     float backward=0,offset=0,minGrip=1,tremor=0;
     auto wristError=[](const DesktopTrace& d){
-        Rig rig(d.pose,XiaoHei);
+        Rig rig(d.pose,Ink);
         V grip{};
         for(const auto& leg:rig.feet)if(leg.front)grip=grip+rig.screen(leg.pad)*.5f;
         return (d.center+(grip+forward(d.pose.yaw)*4.f)*(d.px/56)-d.at).len();
@@ -16,7 +16,7 @@ static int testHeldRoutes(){
         // A jump behind the pet needs a real turn. A pointer reversing
         // far ahead does not, even while the mouse button is held.
         V a=route?V{200,500}:V{1610,420};
-        DesktopTrace d(a*dpi,pi/2,84,dpi,XiaoHei,mode);
+        DesktopTrace d(a*dpi,pi/2,84,dpi,Ink,mode);
         d.app.monitor.screen=d.app.monitor.work={0,0,rnd(1920*dpi),rnd(1080*dpi)};
         feet.start();
         for(int j=0;j<=5*hz;++j){
@@ -50,7 +50,7 @@ static int testHeldRoutes(){
     // At 540 Hz, 320 DIP/s gives repeated integer coordinates at full speed.
     // Do not brake to a stop between neighboring pixels.
     for(int hz:{360,540})for(int mode:{1,3}){
-        DesktopTrace d({-100,0},0,40,1,XiaoHei,mode);
+        DesktopTrace d({-100,0},0,40,1,Ink,mode);
         feet.start();d.press(0,true);
         for(int i=0;i<=hz*4;++i){
             double t=double(i)/hz;
@@ -67,7 +67,7 @@ static int testHeldRoutes(){
     // A desktop grip keeps the pointer at the wrists even if part of
     // the body is beyond the upper edge of the visible screen.
     for(int hz:{60,120,240})for(int mode:{1,3}){
-        DesktopTrace d({500,20},pi/2,84,1,XiaoHei,mode);
+        DesktopTrace d({500,20},pi/2,84,1,Ink,mode);
         d.app.monitor.screen=d.app.monitor.work={0,0,1920,1080};
         feet.start();d.press(0,true);
         for(int j=0;j<=hz*3;++j){
@@ -85,7 +85,7 @@ static int testHeldRoutes(){
     for(int hz:{60,120,240,540})for(int mode:{1,3})for(float size:{40.f,84.f,208.f})
     for(int dir:{0,2,4,-2}){
         V start{700,size==40?85.f:size==84?155.f:397.f};
-        DesktopTrace d(start,dir*pi/4,size,1,XiaoHei,mode);
+        DesktopTrace d(start,dir*pi/4,size,1,Ink,mode);
         d.app.monitor.screen=d.app.monitor.work={0,0,1920,1080};
         feet.start();d.frame(0);
         V c=d.center;

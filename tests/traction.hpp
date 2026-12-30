@@ -45,7 +45,7 @@ struct TractionMeter {
     }
 };
 
-static int testMixedTraction(){
+[[maybe_unused]] static int testMixedTraction(){
     TractionMeter totals[6];int paths=0,recalls=0,parks=0,over=0,notHome=0;
     int held=0,free=0,pulls=0,landed=0;
     float worst=0;
@@ -190,7 +190,7 @@ static int testMixedTraction(){
     return 0;
 }
 
-static int testPlaygroundTraction(){
+[[maybe_unused]] static int testPlaygroundTraction(){
     TractionMeter meter;
     for(int hz:{30,60,120,240})for(int preset:speedLimits)
     for(int action=0;action<Playground::count;++action){
@@ -207,7 +207,7 @@ static int testPlaygroundTraction(){
     return meter.report("Playground");
 }
 
-static int testLandingAfterTap(){
+[[maybe_unused]] static int testLandingAfterTap(){
     TractionMeter meter;
     int paths=0;
     for(int hz:{30,60,90,120,165,240,540})for(int pref:speedLimits)
@@ -238,10 +238,10 @@ static int testLandingAfterTap(){
 // Simulate the integer origin of the Windows layered surface. The subpixel
 // remainder stays inside the bitmap. Verify both the rendered ink and the
 // projected anchor when the window moves by a different whole pixel count.
-static int testRasterTraction(){
+[[maybe_unused]] static int testRasterTraction(){
     int frames=0,locked=0,visible=0,relocations=0;
     float peak=0;
-    for(Pet kind:{Ink,originalEdition?Tabby:releasePet(8)})for(float size:{40.f,84.f,208.f})for(int pref:speedLimits)
+    for(Pet kind:{Ink,Tabby})for(float size:{40.f,84.f,208.f})for(int pref:speedLimits)
     for(int angle:{90,27,-90}){
         Monitor mon;mon.screen=mon.work={-6400,-4500,6400,4500};
         mon.dpi=size==84?1.5f:1.f;

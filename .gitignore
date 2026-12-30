@@ -1,6 +1,8 @@
 /build/
 /release/
 /review/
+/private/
+*.dll
 .vscode/
 .idea/
 .vs/

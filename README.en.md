@@ -2,29 +2,50 @@
 
 A tiny desktop pet that follows your cursor, pats the spot you click and steps aside when you type.
 
-[**Download InkPaw.exe**](https://github.com/JavaZeroo/InkPaw/releases/latest/download/InkPaw.exe) · [v1.16.0 release notes](https://github.com/JavaZeroo/InkPaw/releases/tag/v1.16.0) · [简体中文](README.md)
+[**Download InkPaw.exe · v1.17.0**](https://github.com/JavaZeroo/InkPaw/releases/download/v1.17.0/InkPaw.exe) · [v1.17.0 release notes](https://github.com/JavaZeroo/InkPaw/releases/tag/v1.17.0) · [简体中文](README.md)
 
-![The mail carrier cat walks, drags the pointer, taps a click, then stamps and delivers a letter on copy and paste](docs/media/mail-carrier.gif)
+![In v1.17.0, the cat with a sea blue satchel walks, drags the pointer, taps a click, then stamps and delivers a letter on copy and paste](docs/media/mail-carrier.gif)
 
 **Windows 10 and 11 · x64 · Simplified Chinese interface**
 
-This free public preview runs offline. One portable executable includes nine pets, four sound effects and the new mail carrier outfit.
+InkPaw runs offline as a single Windows executable.
 
-## Try the mail carrier
+## Eight pets, one set of controls
 
-1. Double-click `InkPaw.exe`. On first launch, the black cat follows your regular Windows pointer.
-2. Under **外观** (Appearance), choose the black cat or orange tabby. Select **试穿邮差猫** to preview the outfit and **应用到桌面** to wear it. Return here to take it off with **取下装扮**.
-3. In **日常** (Daily) mode, copy something with <kbd>Ctrl</kbd> + <kbd>C</kbd> and paste it with <kbd>Ctrl</kbd> + <kbd>V</kbd>. Watch the cat stamp a letter and deliver it. Keep shortcut animations on and reduced motion off for the full effect.
+![Eight built-in pets try on the original and sea blue satchels](docs/media/postmates.gif)
+
+1. Open **外观** (Appearance). Pick any built-in pet and adjust its size or eye color.
+2. Select **试穿邮差装扮** on the same page to preview the mail carrier outfit. Select **应用到桌面** to wear it, or **取下装扮** to remove it. Your pet keeps the outfit when you switch characters.
+3. In **日常** (Daily) mode, use <kbd>Ctrl</kbd> + <kbd>C</kbd> to stamp a letter and <kbd>Ctrl</kbd> + <kbd>V</kbd> to deliver it. Keep shortcut animations on and reduced motion off to see both actions.
+4. To try a different color, save the [sea blue palette](themes/sea.inkpaw) and choose **导入配色包** during the outfit preview. Select **应用并安装配色** to save, or go back to discard the change. The animation shows each pet in turn. One palette applies to all pets.
+
+All eight pets and four sound effects are built in. Plugins are optional and off by default. Use `--plugin` to specify a trusted local native DLL. After confirmation, the plugin runs for that session only. See the [plugin guide](docs/plugins.md) in Chinese.
+
+## Getting started
+
+Double-click `InkPaw.exe`. On first launch, the black cat follows the standard Windows pointer. Press <kbd>F1</kbd> in settings to try a dot or a paw print.
 
 Closing settings leaves InkPaw in the system tray. Press <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>P</kbd> to pause or resume. Right-click the tray icon to restore the Windows pointer (**恢复系统指针**) or quit (**退出墨爪**).
 
-**Verify your download.** The v1.16.0 executable is unsigned. In PowerShell, run `Get-FileHash .\InkPaw.exe -Algorithm SHA256` and compare the result with the SHA-256 for [v1.16.0](https://github.com/JavaZeroo/InkPaw/releases/tag/v1.16.0) below.
+**Verify your download.** The EXE has no Windows publisher signature. You can [verify its build provenance](docs/signing.md) with GitHub CLI. In PowerShell, run `Get-FileHash .\InkPaw.exe -Algorithm SHA256` and compare the result with the SHA-256 for [v1.17.0](https://github.com/JavaZeroo/InkPaw/releases/tag/v1.17.0) below.
 
 ```text
-0cb2309d0160b4dfcf6d84d5299688202e0e2159ad9e4ee56fa864807db2ee1a
+745c7e97217bb4880ce684d344b146fb5ceb41f7d4dfbbdabdfecca3b188bdd2
 ```
 
-## A steadier first step
+## Foot placement in 1.17
+
+This release smooths out rear steps during a drag and fixes early paw contact on side taps. The playground now catches short drags that happen between frames.
+
+- In 6,912 clicks on the last movement report, the largest paw target error was 0.0000763 physical pixels.
+- Across 39 replay reports, no planted paw exceeded the 0.0025 physical pixel limit.
+- At 84 px and a 120 Hz target, an isolated desktop test submitted 72,000 frames in 10 minutes. The 95th percentile of frame work time was 1.28 ms.
+
+[Validation and remaining tests](docs/roadmap-1.17.md) · [Test conditions](docs/performance-117.md)
+
+<details>
+<summary><strong>Earlier comparison of the first step in 1.15 and 1.16</strong></summary>
+
 
 Watch the hind paws during the first second of a slow drag. Both versions follow the same pointer path. In 1.16.0, each landing sets the timing for the next step. The supporting paw stays anchored as the other paw swings forward.
 
@@ -38,9 +59,11 @@ In the clip, A and B mark the hind paws. At one-third speed, watch the landing o
 | Steps landing too early across those starts | 1,989 | 0 |
 | Clicks animated as drags in 396 cases with movement after release | 396 | 0 |
 
-Across 34,081 drag replays, no planted paw moved more than 0.0025 physical pixels from its landing point or between consecutive grounded frames. The tests reused some paths. Physical monitors with mixed scaling, real Chinese input methods and eight-hour sessions still need testing.
+Across 34,081 drag replays in v1.16.0, no planted paw moved more than 0.0025 physical pixels from its landing point or between consecutive grounded frames. The tests reused some paths. Physical monitors with mixed scaling, real Chinese input methods and eight-hour sessions still need testing.
 
 [Replay results and test limits](docs/validation-1.16.md) · [Recreate the demos](docs/development.md#复现首页动画) · [Roadmap](https://github.com/JavaZeroo/InkPaw/issues/1)
+
+</details>
 
 ## Set a mode for each app
 
@@ -50,15 +73,17 @@ InkPaw switches modes after the app stays in the foreground for about a quarter 
 
 Use <kbd>Tab</kbd> and <kbd>Enter</kbd> to navigate settings. High contrast and reduced motion are available here too. Reduced motion keeps walking and paw taps. Launch at sign-in is off by default. If you enable it, turn it off before moving or deleting the executable.
 
-![Nine pets including cats, dogs, a hamster and a rabbit](docs/media/pets.png)
-
 ## Pointer and privacy
 
 When the cat faces away, it can cover the icon under your pointer. Clicks pass through to the app underneath. Press <kbd>F1</kbd> in settings to try a dot or paw print. If you hide the system arrow, a second process helps restore it if InkPaw exits unexpectedly or stops responding.
 
-InkPaw checks shortcut keys and text field bounds locally. It never reads clipboard contents or typed text, and it does not save keystrokes. Text avoidance can be limited in editors that hide field bounds. Press <kbd>F1</kbd> to preview a local performance report before saving it. InkPaw uploads nothing automatically.
+With the default configuration, InkPaw checks shortcut keys and text field bounds locally. The built-in features do not read clipboard contents or typed text, or save keystrokes. Text avoidance can be limited in editors that hide field bounds. Press <kbd>F1</kbd> to preview a local performance report before saving it. InkPaw uploads nothing automatically.
 
-Preferences and app rules live in `%LOCALAPPDATA%\InkPaw\settings.ini`. InkPaw saves a `.pre-1.16` backup before migrating older settings.
+Preferences and app rules live in `%LOCALAPPDATA%\InkPaw\settings.ini`. InkPaw backs up older settings before changing the file format.
+
+[Troubleshooting](docs/support.md) · [Local data and privacy](docs/privacy.md) · [Public feedback](https://github.com/JavaZeroo/InkPaw/issues)
+
+Please leave private paths, settings files and personal details out of public reports.
 
 ## Build and test
 
@@ -73,6 +98,4 @@ Run `.\build.ps1 -Stage -Test -Extended` to build and test a separate copy. See 
 
 ## License
 
-The [MIT license](LICENSE) covers original code and development documentation. Third-party character designs, including Luo Xiaohei, and trademarks remain with their owners. Commercial clearance for character artwork and sound effects is still under review. Check the [notice](NOTICE.md) before redistribution or commercial use.
-
-InkPaw is an independent project inspired by [Cat Cursor](https://cat-cursor-xi.vercel.app/).
+The [MIT license](LICENSE) covers original code and development documentation. Commercial use of branding, character artwork, outfits, sounds and promotional materials is still under review. See the [notice](NOTICE.md) and [asset inventory](docs/distribution.md) for details.

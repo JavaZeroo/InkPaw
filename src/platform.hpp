@@ -27,6 +27,7 @@
 #include <memory>
 #include "render.hpp"
 #include "workrules.hpp"
+#include "mail-theme.hpp"
 
 namespace ink {
 constexpr wchar_t APP_NAME[]=L"墨爪 InkPaw";
@@ -56,7 +57,6 @@ constexpr const wchar_t* speedNames[]={L"悠闲",L"自然",L"紧跟"};
 static_assert(std::size(speedLimits)==std::size(speedNames));
 constexpr int sleeps[]={2,6,12,30,60,0};
 constexpr const wchar_t* responseNames[]={L"柔和",L"平衡",L"灵敏"};
-constexpr Color irises[]={0xf6b93e,0x81dec7,0x81c9ff,0xf6a8c7,0xfaf5da};
 inline double now(){
     static double freq=[](){LARGE_INTEGER f;QueryPerformanceFrequency(&f);return double(f.QuadPart);}();
     LARGE_INTEGER q;QueryPerformanceCounter(&q);return q.QuadPart/freq;
@@ -78,6 +78,8 @@ struct Settings {
     bool precision=false,fadeText=true,sleepLook=true;
     RuleBook rules;
     bool mail=false,reduced=false,contrast=false;
+    MailTheme theme;
+    Pet lastBuiltin=defaultPet; // A temporary extension never replaces the saved choice.
     int ruleMode=-1; // Session state only. Keep the saved default independent.
     bool precise()const{return ruleMode<0?precision:ruleMode==1;}
     bool playful()const{return !precise()&&!reduced;}
@@ -104,7 +106,10 @@ struct Settings {
         int v=std::clamp(actualSpeed()+sign*change,100,maximum);
         maxSpeed=v==maximum?quickFollow:v;
     }
-    Style style() const{return Style{Pet(pet),outline,shadow,irises[iris],mail&&(pet==Ink||pet==Tabby),reduced};}
+    Style style(const MailTheme& palette)const{
+        return {Pet(pet),outline,shadow,irises[iris],mail,reduced,palette.leather,palette.trim,palette.flap};
+    }
+    Style style()const{return style(theme);}
     static std::wstring file(bool ensure){
         PWSTR directory=nullptr;
         if(FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData,0,nullptr,&directory)))return {};
@@ -118,7 +123,7 @@ struct Settings {
             path=path.substr(0,path.find_last_of(L'\\')+1)+L"settings.ini";
         return path;
     }
-    static constexpr int schema=2;
+    static constexpr int schema=3;
     static int version(const std::wstring& path){
         return int(GetPrivateProfileIntW(L"InkPaw",L"SchemaVersion",0,path.c_str()));
     }
@@ -143,7 +148,7 @@ struct Settings {
         if(slash==std::wstring::npos||originalEdition)return {};
         return main.substr(0,slash+1)+L"settings-original.ini";
     }
-    static std::wstring snapshot(const std::wstring& path){return path+L".pre-1.16";}
+    static std::wstring snapshot(const std::wstring& path){return path+L".pre-1.17";}
     static bool backup(const std::wstring& path){
         if(path.empty())return false;
         DWORD attributes=GetFileAttributesW(path.c_str());
@@ -200,7 +205,7 @@ struct Settings {
             "Outline=%d\r\nShadow=%d\r\nSound=%d\r\nShake=%d\r\nVolume=%d\r\nHotkey=%d\r\nAvoidText=%d\r\nResponse=%d\r\nShortcuts=%d\r\nMaxSpeed=%d\r\nRoll=%d\r\n"
             "Precision=%d\r\nFadeText=%d\r\nSleepLook=%d\r\nDisabledKeys=%d\r\nDotSize=%d\r\nDotColor=%d\r\nPawSize=%d\r\nPawColor=%d\r\n"
             "HideFullScreen=%d\r\nMail=%d\r\nReduced=%d\r\nContrast=%d\r\n",
-            schema,pet,size,rate,mode,rest,iris,int(outline),int(shadow),int(sound),int(shake),int(volume),hotkey,int(avoidText),response,int(keyFx),maxSpeed,int(roll),
+            schema,int(pet==LocalPet?lastBuiltin:releasePet(pet)),size,rate,mode,rest,iris,int(outline),int(shadow),int(sound),int(shake),int(volume),hotkey,int(avoidText),response,int(keyFx),maxSpeed,int(roll),
             int(precision),int(fadeText),int(sleepLook),disabledKeys,dot.size,dot.color,paw.size,paw.color,
             int(rules.fullScreen),int(mail),int(reduced),int(contrast));
         if(n<=0||size_t(n)>=sizeof(data))return false;

@@ -14,7 +14,7 @@ struct Track {
     V mouse{},center{};
     Pose p{};
     float px=0,actual=0;
-    Track(float angle,int hz=120,int size=84,float dpi=1.f,V point={960,540},Pet pet=XiaoHei,int mode=1){
+    Track(float angle,int hz=120,int size=84,float dpi=1.f,V point={960,540},Pet pet=Ink,int mode=1){
         mouse=point;
         a.test=true; a.config.size=size; a.config.pet=pet;
         a.config.mode=mode; a.config.sound=a.config.shake=a.config.volume=false;
@@ -178,7 +178,7 @@ struct Scene {
             pins.add(run);
             if(alpha<1)for(int i=0;i<A*B;++i)dst[i]=attenuate(dst[i],rnd(alpha*255));
         }
-        return {id,j,rnd(age*1000),rnd(run.mouse.x),rnd(run.mouse.y),int(press),hits,alpha,run.p.reach,shut(run.p,XiaoHei)};
+        return {id,j,rnd(age*1000),rnd(run.mouse.x),rnd(run.mouse.y),int(press),hits,alpha,run.p.reach,shut(run.p,Ink)};
     }
 };
 #ifdef SECOND

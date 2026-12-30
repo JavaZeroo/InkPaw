@@ -1,0 +1,40 @@
+name: 故障反馈
+description: 报告步态、指针、输入避让、应用规则或其他异常
+body:
+  - type: markdown
+    attributes:
+      value: |
+        这里的反馈会公开显示。请先查看[排障指南](https://github.com/JavaZeroo/InkPaw/blob/main/docs/support.md)。
+        无需上传文件。请勿提交个人信息、设置文件、输入原文、应用列表、个人路径或未脱敏的录屏。
+        暂无私密反馈入口。若问题涉及隐私，请用空白文档和示例文字描述能安全分享的部分。
+  - type: input
+    id: version
+    attributes:
+      label: 墨爪版本和 Windows 版本
+      description: 在墨爪设置中按 F1 查看程序版本。无法启动时可填写下载页的版本号。
+      placeholder: 例如 1.16.0，Windows 11 x64
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 发生前做了什么
+      description: 尽量按顺序描述操作。偶发问题也可以只写当时的情况。
+      placeholder: |
+        1. 从左屏移到右屏，刚跨过边界就按下左键。
+        2. 原地松手，随后快速移动鼠标。
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: 预期与实际表现
+      placeholder: 希望看到一次拍爪，实际偶尔出现拖动动作。
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: 相关设置与显示环境（选填）
+      description: 动作问题可附宠物、大小、跟随档位和工作模式。跨屏问题请注明两侧缩放、刷新率和按下位置。无需给出设备序列号或完整报告。
+      placeholder: 黑猫 84 px，日常模式。左屏 100% 60 Hz，右屏 150% 144 Hz，按下时在右屏。

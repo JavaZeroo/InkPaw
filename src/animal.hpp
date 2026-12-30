@@ -1,15 +1,15 @@
 #pragma once
 #include "rig.hpp"
-#ifndef INKPAW_ORIGINAL
-#include "xiaohei.hpp"
-#endif
+#include "pet-plugin.hpp"
 
 namespace ink {
+constexpr Color irises[]={0xf6b93e,0x81dec7,0x81c9ff,0xf6a8c7,0xfaf5da};
 struct Style {
     Pet pet=Ink;
     bool outline=true,shadow=true;
     Color eyes=0xf6b93e;
     bool mail=false,reduced=false;
+    Color leather=0xb9552b,trim=0xffbe56,flap=0xdf7634;
 };
 struct Coat {Color body,head,farSide,ears,muzzle,inside,nose;};
 constexpr Coat coats[]={
@@ -21,9 +21,6 @@ constexpr Coat coats[]={
     {0xe5a146,0xf8bf61,0xae642d,0xc8802c,0xffebc3,0x965422,0x37221d},
     {0xeaa454,0xf7b663,0xd17a40,0xe2924a,0xffefd0,0xffc8ae,0x9a4a3f},
     {0x909cac,0xacb8c9,0x677689,0x8a9bb3,0xecf1f4,0xf4bcca,0xa15c67},
-#ifndef INKPAW_ORIGINAL
-    {0x1c1c1c,0x1c1c1c,0x141414,0x1c1c1c,0x1c1c1c,0x68ad54,0x010101}
-#endif
 };
 static_assert(std::size(coats)==PetCount);
 
@@ -37,7 +34,7 @@ struct Animal {
     float scale,ha;
     V earBase[2],earTip[2];
     Animal(Canvas& b,const Rig& rig,Style style):
-        b(b),r(rig),p(rig.p),style(style),type(style.pet),coat(coats[style.pet]),scale(b.scale),ha(r.tilt+p.roll){}
+        b(b),r(rig),p(rig.p),style(style),type(style.pet),coat(coats[releasePet(style.pet)]),scale(b.scale),ha(r.tilt+p.roll){}
     void drawShadow(){
         if(!style.shadow)return;
         float shadowF=1-.47f*sat(r.air/4.9f);
@@ -232,6 +229,10 @@ struct Animal {
                           sm(-.48f,.18f,std::sin(std::abs(p.roll)-.2f));
         float show=1-r.tuck*hide;
         float headangle=ha;
+        // Keep the pale amber rim of the original light coats. An explicit
+        // color needs a slightly broader ring to read at small pointer sizes.
+        bool natural=type!=Ink&&style.eyes==Style{}.eyes;
+        Color iris=natural?0xffebbc:style.eyes;
         auto point=[&](V center,float x,float y){return center+rot({x,y},headangle);};
         for(int i=0;i<2;i++){
             float sign=i?1.f:-1.f;
@@ -246,12 +247,11 @@ struct Animal {
             V x=r.facePoint(std::sin(a)*r.headRad*(.844f-.107f*profile),r.dip+eyeLevel+2.13f*vz);
             float ry=(r.cat?3.81f:(type==Pug?3.17f:2.49f))*(1+.07f*p.lift+.125f*r.key.focus);
             float rx=ry*ww;
-            Color gold=type==Ink?style.eyes:0xffebbc;
             Color dark=type==Ink?coat.head:0x221720;
             if(type==Pug)b.ellipse(x,rx+1.36f,ry+1.65f,headangle,0x6a493c,vis,true);
             if(type==Doxie)b.ellipse(point(x,0,-3.61f),rx*.86f,.91f,headangle,0xe1a060,vis,true);
             if(p.stars>.35f){
-                Color spiral=type==Ink?gold:0x422219;
+                Color spiral=type==Ink?iris:0x422219;
                 V old=x;
                 for(int j=1;j<=29;j++){
                     float a=float(j)/29;
@@ -268,15 +268,15 @@ struct Animal {
                 float open=vis*(1-lid);
                 float ht=ry*(1-shut*.93f);
                 float stroke=std::max(1.06f/scale,type==Ink?1.04f:.833f);
-                b.ellipse(x,rx,ht,headangle,gold,open,true);
-                float inner=type==Ink?std::max(.86f,ry-stroke):ry*.804f;
+                b.ellipse(x,rx,ht,headangle,iris,open,true);
+                float inner=natural?ry*.804f:std::max(type==Ink?.86f:ry*.64f,ry-stroke);
                 b.ellipse(x,inner*ww,std::max(.187f,ht-(ry-inner)),headangle,dark,open,true);
                 if(type!=Ink&&vz>.112f&&shut<.5f)
                     b.ellipse(point(x,-rx*.215f,-ht*.295f),.651f*ww,.67f,headangle,0xffffff,.95f*vis);
             }
             if(lid>0){
                 float curve=(p.purr>.57f||p.meow>.5f)?-lid:lid;
-                Color shutInk=type==Ink?gold:0x372225;
+                Color shutInk=type==Ink?iris:0x372225;
                 b.arc(point(x,-rx*.865f,-.24f*curve),point(x,0,2.0f*curve),
                       point(x,rx*.865f,-.24f*curve),.49f,.48f,shutInk,vis*lid,6,true);
             }
@@ -323,38 +323,54 @@ struct Animal {
     // The bag lives entirely in projected torso space. No accessory
     // contributes to the skeleton, foot constraints or cursor target.
     void satchel(){
-        if(!style.mail||(type!=Ink&&type!=Tabby))return;
-        const float open=1-sm(.04f,.83f,std::max({r.tuck,r.kneel,r.fall,p.ball}));
+        if(!style.mail)return;
+        // The head hides the chest when pulling toward the viewer.
+        float hidden=r.pull*sm(.17f,.83f,r.c);
+        const float open=1-sm(.04f,.83f,std::max({r.tuck,r.kneel,r.fall,p.ball,hidden}));
         if(open<.01f)return;
         const float swing=style.reduced?0:r.walk*std::sin(tau*p.phase-.41f);
         float angle=p.roll-.16f*r.s+.115f*swing;
         const float side=sm(-.76f,.76f,r.c);
+        // In a front view the muzzle sits over the chest. Project the
+        // satchel along the flank, keeping the top of its strap behind the jaw.
+        const float front=sm(.35f,.98f,r.c)*(1-.67f*r.idle);
+        const float fit=(.5f+.5f*r.legTall)*(1-.13f*front);
         // Wrap continuously across the back instead of mirroring at zero yaw.
-        V mid=mix(r.hip,r.breast,.34f)+rot({-3.3f*r.s+5.9f*side*r.c,
-                 1.4f+2.75f*side+.62f*swing},p.roll);
-        auto at=[&](float x,float y){return mid+rot({x,y},angle);};
-        V strap=r.breast+rot({-5.f*r.c,-3.8f},p.roll);
-        constexpr Color edge=0x41242a,leather=0xb9552b,trim=0xffbe56,letter=0xfff7d9;
-        b.stroke(strap,at(-1,-2),1.74f,edge,open);
-        b.stroke(strap,at(-1,-2),1.07f,trim,open);
-        b.rounded(mid,6.95f,5.74f,2.25f,angle,edge,open);
-        b.rounded(mid,6.18f,5.f,1.63f,angle,leather,open);
+        V mid=mix(r.hip,r.breast,.34f)+rot({(-3.3f*r.s+5.9f*side*r.c)*fit+5.9f*front,
+                 (1.4f+2.75f*side+.62f*swing)*fit+1.75f*front},p.roll);
+        auto at=[&](float x,float y){return mid+rot({x,y},angle)*fit;};
+        auto panel=[&](V center,float w,float h,float radius,float tilt,Color color){
+            b.rounded(center,w*fit,h*fit,radius*fit,tilt,color,open);
+        };
+        V strap=r.breast+rot({-5.f*r.c,-3.8f},p.roll)*fit;
+        strap=mix(strap,at(-5,-3),front);
+        constexpr Color edge=0x41242a,letter=0xfff7d9;
+        const Color leather=style.leather,trim=style.trim;
+        b.stroke(strap,at(-1,-2),1.74f*fit,edge,open);
+        b.stroke(strap,at(-1,-2),1.07f*fit,trim,open);
+        panel(mid,6.95f,5.74f,2.25f,angle,edge);
+        panel(mid,6.18f,5.f,1.63f,angle,leather);
         float lift=style.reduced?0:p.sit*gate(.07f,.24f,.36f,.56f,fract(r.t/3.8f));
         V paper=at(-.3f,-2.86f-4.2f*lift);
         float slant=angle+.06f+.19f*lift;
-        b.rounded(paper,5.18f,3.1f,.48f,slant,edge,open);
-        b.rounded(paper,4.73f,2.74f,.37f,slant,letter,open);
+        panel(paper,5.18f,3.1f,.48f,slant,edge);
+        panel(paper,4.73f,2.74f,.37f,slant,letter);
         for(float x:{-1.f,1.f})
-            b.stroke(paper+rot({x*4.42f,-2.3f},slant),paper+rot({0,.61f},slant),.33f,leather,open);
-        b.rounded(at(0,1),6.14f,2.43f,1.f,angle,0xdf7634,open);
-        b.stroke(at(-5.51f,1.62f),at(5.51f,1.62f),.47f,leather,open);
-        b.dot(at(0,1.68f),1.8f,edge,open);b.dot(at(0,1.68f),1.12f,trim,open);
+            b.stroke(paper+rot({x*4.42f,-2.3f},slant)*fit,paper+rot({0,.61f},slant)*fit,.33f*fit,leather,open);
+        panel(at(0,1),6.14f,2.43f,1.f,angle,style.flap);
+        b.stroke(at(-5.51f,1.62f),at(5.51f,1.62f),.47f*fit,leather,open);
+        b.dot(at(0,1.68f),1.8f*fit,edge,open);b.dot(at(0,1.68f),1.12f*fit,trim,open);
     }
     void paint(){
         drawShadow();
-#ifndef INKPAW_ORIGINAL
-        if(type==XiaoHei){XiaoArt{b,r,p}.paint(style.outline);return;}
-#endif
+        if(type==LocalPet&&localRenderer){
+            localRenderer->draw(b,r,style.eyes,style.outline);
+            if(b.bodyDrawn){satchel();return;}
+            // Never hide the pointer behind an unfinished distance field.
+            b.begin(b.pixel,b.w,b.h,b.scale,b.origin);
+            type=Ink;
+            drawShadow();
+        }
         bool tailFront=(r.c<-.38f&&r.tuck<.3f)||(r.cat&&r.kneel>.43f);
         bool back=r.fc<-.37f&&r.kneel<.12f&&r.fall<.22f&&r.tuck<.23f;
         if(!tailFront)drawTail(false);

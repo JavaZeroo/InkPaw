@@ -53,6 +53,13 @@ try {
         if ($LASTEXITCODE) { throw 'Candidate verification failed' }
     }
     if (!$Original -and ($Test -or $TestPointer)) {
+        # Only the compiled test fixture crosses this native boundary.
+        & g++ -std=c++17 -O3 -ffast-math -finput-charset=UTF-8 -static -s -shared tests/sample-plugin.cpp -o build/fixture.dll
+        if ($LASTEXITCODE) { throw 'Test renderer build failed' }
+        & g++ @flags tests/renderer117.cpp -o build/renderer-test.exe @libs
+        if ($LASTEXITCODE) { throw 'Renderer host test build failed' }
+        & .\build\renderer-test.exe (Resolve-Path -LiteralPath 'build/fixture.dll').Path
+        if ($LASTEXITCODE) { throw 'Renderer, panel or plugin fallback test failed' }
         & g++ -O3 -ffast-math -Wall -Wextra -std=c++17 -static -s tests/art.cpp -o build/art.exe
         if ($LASTEXITCODE) { throw 'Diagnostic renderer build failed' }
         & .\build\art.exe bench

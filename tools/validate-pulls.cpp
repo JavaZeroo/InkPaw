@@ -213,7 +213,6 @@ int main(int argc,char** argv){
         {"pickup",pickup},{"regrab",testGrabAndTurn},{"desktop",testPullTransitions},
         {"diagonal",diagonal},{"vertical",vertical},
 #ifndef INKPAW_ORIGINAL
-        // The existing staggered-report test also exercises the guest character.
         {"irregular",testPixelReports},
 #endif
     };

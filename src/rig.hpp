@@ -31,6 +31,7 @@ inline V projectJoint(Joint j,float s,float c){
     return {j.f*s+j.s*c,.337f*(j.f*c-j.s*s)-.948f*j.z+24.f};
 }
 struct Leg {
+    static constexpr float touchTolerance=.041f;
     // Soft limit on free leg extension, in the ground plane. The
     // transition is tangent at 21 units and approaches 30 asymptotically.
     static float flexion(float forward,float side,float originalSquared=0){
@@ -200,7 +201,7 @@ struct Rig {
         skull=mix(skull,{cat?8.2f:5.1f,-1,cat?21.12f:18.8f},tuck);
         skull=mix(skull,{3.92f,0,17.5f},fold);
 
-        if(isGuestCat(type)){
+        if(wideFace(type)){
             // Orthographic proportions of the seated model sheet. Keep the
             // crown at the same height when the body turns its back.
             torsoWidth=10.08f;
@@ -214,7 +215,7 @@ struct Rig {
         // Neutral tracking and the optional head turn share the same
         // shoulder frame. Neither can move the torso or a planted paw.
         face=yaw+p.look+p.bank*.43f;
-        if(isGuestCat(type))face-=.098f*std::sin(2*face)*sm(0,.65f,c);
+        if(wideFace(type))face-=.098f*std::sin(2*face)*sm(0,.65f,c);
         else if(cat)face-=.334f*std::sin(2*face)*sm(.01f,.65f,c);
         else face-=.10f*std::sin(face);
         float nod=0;
@@ -259,7 +260,7 @@ struct Rig {
         headRad=(cat?16.13f:ham?13.2f:rab?11.6f:type==Pug?13.6f:type==Doxie?11.3f:12.5f);
         headTall=(cat?13.75f:ham?11.3f:rab?12.15f:type==Doxie?10.f:11.95f);
         if(cat)headRad*=1-.139f*fs*fs+.008f*kneel;
-        if(isGuestCat(type)){
+        if(wideFace(type)){
             tilt-=.072f*s*idle+.018f*std::sin(t*pi);
             headRad=19.57f-1.61f*fs*fs;headTall=16.51f;
         }
@@ -304,7 +305,7 @@ struct Rig {
             lift=mix(lift,sole.lift,p.ground.weight);
         }
         l.pad.f+=1.21f*p.rebound*(front?1.f:0.f);
-        if(isGuestCat(type)&&idle>0){
+        if(wideFace(type)&&idle>0){
             // Fold the paws underneath the chest on sitting. An actual
             // lift during the fold releases the preceding floor contact.
             float close=-s*side;
@@ -319,7 +320,7 @@ struct Rig {
             float height=(24.f-(front?12.07f:13.1f)+.337f*(x*c-lateral*s))/.948f;
             l.root=mix(l.root,{x,lateral,height},idle);
         }else l.pad.f=mix(l.pad.f,front?8.2f:-5.65f,idle);
-        if(cat&&front&&!isGuestCat(type)){
+        if(cat&&front&&!wideFace(type)){
             // Set both wrists next to the haunches when sitting. The
             // foreshortened far paw remains a little higher than the other.
             l.pad.z+=idle*(1.16f-1.78f*s*side);
@@ -409,17 +410,23 @@ struct Rig {
                 // Keep the lifted pad just outside the shoulder in projection.
                 // A diagonal view shortens the gap between wrist and cheek.
                 float width=21.35f;
-                if(isGuestCat(type))width+=3.95f*sm(.05f,.36f,-side*s);
+                if(wideFace(type))width+=3.95f*sm(.05f,.36f,-side*s);
                 float dx=(-side*width-screen(raised).x)*rearTap;
                 raised=raised+Joint{dx*s,dx*c,(3.6f-2.65f*side*s)*rearTap};
             }
             // In profile the distant wrist used to disappear behind the
             // cheek. Lift past its silhouette without turning the body.
+            constexpr float aligned=.993f;
             float clear=sm(.08f,.57f,side*s)*sm(-.48f,.05f,c);
             if(clear>0){
                 V target{std::clamp(head.x+side*(headRad+4.3f),-36.f,36.f),head.y+11.7f};
                 V extra=rot(target-screen(raised),-p.roll)*clear;
                 raised=raised+Joint{extra.x*s,extra.x*c,-extra.y/.948f};
+                // A low cheek can project the raised wrist into the floor.
+                // Keep enough height to cross the entire contact band only
+                // after lateral alignment, with a soft knee at the limit.
+                constexpr float minHeight=3.42f+2*Leg::touchTolerance/(1-aligned);
+                raised.z=-join(-raised.z,-minHeight,3.f);
             }
             // A waking cat still has its cheek near the floor. Expose
             // just the rising wrist, never lengthen the downward stroke.
@@ -436,7 +443,7 @@ struct Rig {
                 // Finish the lateral travel just before ground contact and
                 // lift vertically before withdrawing. At high refresh rates
                 // the last airborne sample can already look flat.
-                V v=rot(tip-screen(l.pad),-p.roll)*sm(.966f,.993f,p.reach*weight);
+                V v=rot(tip-screen(l.pad),-p.roll)*sm(.966f,aligned,p.reach*weight);
                 l.pad=l.pad+Joint{v.x*s+v.y*c/.337f,v.x*c-v.y*s/.337f,0};
             }
             float flex=sm(.24f,.96f,p.reach)*weight;
@@ -579,7 +586,7 @@ struct Rig {
         b=mix(b,{-16,0,8},tuck);
         u=mix(u,{-2,0,8},tuck);
         d=mix(d,{6,0,16},tuck);
-        if(isGuestCat(type)){
+        if(wideFace(type)){
             // The long, round tail trails behind the hips. Keep its root
             // on the pelvis as the spine opens and the hind feet push.
             float free=(1-floor)*(1-tuck)*(1-stretch)*(1-dash);
@@ -598,7 +605,7 @@ struct Rig {
             tail[i]=screen(q);
             tailR[i]=rab?4.75f:ham?2.6f:mix(type==Golden?4.85f:3.24f,
                 type==Pug?2.12f:cat?1.33f:1.13f,k*k*.46f+.54f*k);
-            if(isGuestCat(type)){
+            if(wideFace(type)){
                 tailR[i]=mix(1.78f,1.91f,sm(.58f,1,k));
                 // Sweep to the side instead of rising between the ears
                 // when the pointer travels straight up or down.

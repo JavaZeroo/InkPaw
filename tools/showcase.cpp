@@ -93,14 +93,20 @@ struct Film {
     Surface background,frame,pet,marker;
     Canvas dot;
     Story story;
+    MailTheme sea;
     bool setup(int id,int width,int height){
         w=width;h=height;
         if(!background.resize(w,h)||!frame.resize(w,h))return false;
+        if(id==0||id==5){
+            sea=MailTheme::read(L"themes\\sea.inkpaw");
+            if(!sea.custom)return false;
+        }
         Painter g(background.dc,1);
         g.g.Clear(Painter::rgb(paper));
         if(id==0){
             story.reset(Ink,1.42f);
             story.app.config.mail=true;
+            story.app.config.theme=sea;
             story.app.config.rest=12;
             constexpr Color pine=0x133f39,honey=0xffce78;
             g.g.Clear(Painter::rgb(pine));
@@ -114,9 +120,9 @@ struct Film {
             g.fill({61,50,47,32},cream,5);
             g.line(62,54,84,70,pine,2.5f);g.line(84,70,107,54,pine,2.5f);
             g.disk(84,70,5.7f,0xe56b49);
-            g.label(L"MAIL CARRIER",{122,41,210,50},22,cream,true);
+            g.label(L"SEA POST",{122,41,210,50},22,cream,true);
             g.fill({355,46,108,39},honey,19.5f);
-            g.label(L"v1.16.0",{355,45,108,39},20,pine,true,1);
+            g.label(L"v1.17.0",{355,45,108,39},20,pine,true,1);
             g.label(L"墨爪",{47,86,185,111},77,cream,true);
             g.label(L"InkPaw",{220,92,331,105},67,honey,true);
             g.line(198,241,233,241,honey,3);
@@ -136,10 +142,10 @@ struct Film {
             story.reset(Tabby,-.37f);
             g.g.Clear(Painter::rgb(0xffefd6));
             g.spark(84,80,12,accent);g.spark(320,149,16,accent);
-        }else if(id==4){
-            story.reset(XiaoHei,0);
+        }else if(id==4||id==5){
+            story.reset(Ink,0);
             for(int i=0;i<PetCount;i++){
-                float x=60.f+i*120;
+                float x=67.5f+i*135;
                 g.disk(x,79,51,(i%2)?0xf7e6c8:leaf);
                 g.label(petNames[petOrder[i]],{x-60,141,120,36},20,dark,true,1);
             }
@@ -160,10 +166,32 @@ struct Film {
     }
     bool output(int scene,int f,int period){
         BitBlt(frame.dc,0,0,w,h,background.dc,0,0,SRCCOPY);
-        if(scene==4){
+        if(scene==4||scene==5){
             for(int i=0;i<PetCount;++i){
-                float yaw=(i==2?0.f:(i<4?1.f:-1.f)*(.15f+.16f*(i%2)));
-                drawPet({60.f+i*120,86},86,sample(Sit,.07f,yaw),Style{petOrder[i]});
+                float yaw=(i<4?1.f:-1.f)*(.15f+.16f*(i%2));
+                float x=67.5f+i*135;
+                Style style{petOrder[i]};
+                Pose pose=sample(Sit,.07f,yaw);
+                if(scene==5){
+                    // The staggered swatch change is a demonstration. All
+                    // pets share a single installed palette on the desktop.
+                    float u=float(f)/period;
+                    float offset=.038f*i;
+                    float wash=sm(.04f+offset,.115f+offset,u)
+                              -sm(.55f+offset,.625f+offset,u);
+                    style.mail=true;
+                    style.leather=tint(style.leather,sea.leather,wash);
+                    style.trim=tint(style.trim,sea.trim,wash);
+                    style.flap=tint(style.flap,sea.flap,wash);
+                    float glance=.5f-.5f*std::cos(tau*(u-offset));
+                    pose=sample(Sit,.07f+1.9f*glance,yaw);
+                    pose.blink=gate(.15f+offset,.162f+offset,.169f+offset,.188f+offset,u);
+                    Painter g(frame.dc,1);
+                    g.disk(x,79,51,tint(i%2?0xf7e6c8:leaf,0xccece9,wash));
+                    float glint=4*wash*(1-wash);
+                    if(glint>.01f)g.spark(x+(i<4?47:-47),40,10*glint,sea.leather);
+                }
+                drawPet({x,86},86,pose,style);
             }
         }else{
             // Prime the loop with one copy of the actual input, so the
@@ -221,7 +249,7 @@ struct Film {
 int render(int scene){
     // scene, width, height, frame count and simulation ticks per frame.
     constexpr int clips[][5]={{0,1088,320,286,4},{1,384,268,129,4},{2,384,268,120,4},
-                              {3,384,268,108,4},{4,1080,190,1,1}};
+                              {3,384,268,108,4},{4,1080,190,1,1},{5,1080,190,144,5}};
     if(scene<0||scene>=int(std::size(clips)))return 2;
     const auto& c=clips[scene];
     Film film;

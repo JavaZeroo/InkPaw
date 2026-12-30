@@ -261,7 +261,7 @@ static int testEditorPopup(){
             if(i==rate*2-1)CHECK(zoom==.5f);
             peak=std::max(peak,std::abs(zoom/last-1));
             last=zoom;
-            meter.observe(d.pose,XiaoHei,d.center,d.size*zoom*app.space.renderScale,rate,t);
+            meter.observe(d.pose,Ink,d.center,d.size*zoom*app.space.renderScale,rate,t);
         }
         CHECK(last==1);
     }

@@ -68,32 +68,59 @@ struct RuleBook {
 struct Foreground {
     std::wstring name;
     bool full=false;
-    DWORD anonymous=0; // Only while matching foreground apps with no available name.
-    bool operator==(const Foreground& b)const{return full==b.full&&anonymous==b.anonymous&&RuleBook::same(name,b.name);}
+    DWORD pid=0; // Transient identity when only the fullscreen option is enabled.
+    bool sameApp(const Foreground& other)const{
+        if(!name.empty()&&!other.name.empty())return RuleBook::same(name,other.name);
+        return pid==other.pid&&(pid!=0||(name.empty()&&other.name.empty()));
+    }
+    bool operator==(const Foreground& b)const{return full==b.full&&pid==b.pid&&RuleBook::same(name,b.name);}
 };
 struct WorkPolicy {
     enum Reason{Default,Full,Application,Override};
+    struct Match {
+        int mode=-1;
+        Reason reason=Default;
+        bool operator==(const Match& b)const{return mode==b.mode&&reason==b.reason;}
+    };
+    Match active,pending;
     Reason reason=Default;
     int mode=-1,temporary=-1;
     Foreground current,candidate;
     double since=0;
     bool waiting=false;
+    static Match match(const Foreground& fg,const RuleBook& rules){
+        int i=rules.find(fg.name);
+        if(i>=0)return {int(rules.items[i].mode),Application};
+        if(fg.full&&rules.fullScreen)return {2,Full};
+        return {};
+    }
     bool evaluate(const RuleBook& rules){
         auto before=reason;int old=mode;
-        int i=rules.find(current.name);
+        active=match(current,rules);
         if(temporary>=0){mode=temporary;reason=Override;}
-        else if(i>=0){mode=int(rules.items[i].mode);reason=Application;}
-        else if(current.full&&rules.fullScreen){mode=2;reason=Full;}
-        else {mode=-1;reason=Default;}
+        else {mode=active.mode;reason=active.reason;}
         return old!=mode||before!=reason;
+    }
+    void rulesChanged(const RuleBook& rules){
+        if(!rules.enabled()){*this={};return;}
+        waiting=false;
+        // Keep the user's override when editing a different application's rule.
+        if(!(active==match(current,rules)))temporary=-1;
+        evaluate(rules);
     }
     bool observe(double t,const Foreground& next,const RuleBook& rules){
         if(next==current){waiting=false;return false;}
-        if(!waiting||!(candidate==next)){candidate=next;since=t;waiting=true;return false;}
+        // Filter by app and effective rule, not by incidental size changes
+        // during fullscreen transitions. Keep the latest geometry for edits.
+        auto proposed=match(next,rules);
+        if(current.sameApp(next)&&active==proposed){
+            current=next;waiting=false;return false;
+        }
+        if(!waiting||!candidate.sameApp(next)||!(pending==proposed)){
+            candidate=next;pending=proposed;since=t;waiting=true;return false;
+        }
         if(t-since<.25)return false;
-        bool sameApp=RuleBook::same(current.name,candidate.name)&&current.anonymous==candidate.anonymous;
-        if(!sameApp||(rules.fullScreen&&rules.find(candidate.name)<0))temporary=-1;
-        current=candidate;waiting=false;
+        current=next;waiting=false;temporary=-1;
         return evaluate(rules);
     }
     const wchar_t* explanation()const{
@@ -129,7 +156,7 @@ struct ForegroundWatch {
             value={};return true;
         }
         if(w!=last||id!=pid){last=w;pid=id;name=needName?processName(id):L"";}
-        value.name=name;value.anonymous=name.empty()?pid:0;
+        value.name=name;value.pid=pid;
         MONITORINFO info{sizeof(info)};RECT r{};
         value.full=GetWindowRect(w,&r)&&GetMonitorInfoW(MonitorFromWindow(w,MONITOR_DEFAULTTONEAREST),&info)&&
             r.left<=info.rcMonitor.left&&r.top<=info.rcMonitor.top&&

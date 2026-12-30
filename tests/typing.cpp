@@ -106,7 +106,7 @@ struct TypingFixture {
             if(t>=refreshAt){
                 InvalidateRect(window,nullptr,FALSE);refreshAt=t+.12;
             }
-            App::schedule(next,t,120);
+            FrameClock::advance(next,t,120);
             timer.restUntil(next);
         }
         restore();app.hideLayers();DestroyWindow(window);

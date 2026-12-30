@@ -47,9 +47,9 @@ static int testSupport115(){
     CHECK(noticeText(201).find(L"Permission is hereby granted")!=std::wstring::npos);
     CHECK(noticeText(202).size()>100);
     auto id=BuildIdentity::read(GetCurrentProcess());
-    CHECK(id.version==L"1.16.0"&&id.same(id));
+    CHECK(id.version==L"1.17.0"&&id.same(id));
     auto old=id;old.version=L"1.13.0";CHECK(!id.same(old));
-    old=id;old.filename=originalEdition?L"InkPaw.exe":L"InkPaw-Original.exe";CHECK(!id.same(old));
+    old=id;old.filename=L"AnotherEdition.exe";CHECK(!id.same(old));
     CHECK(heartbeatFresh(1819,1000)&&!heartbeatFresh(1820,1000));
     App a;a.isolated=true;a.config=defaults;
     a.doPanel(Panel::Guide);CHECK(a.panel.tab==5);

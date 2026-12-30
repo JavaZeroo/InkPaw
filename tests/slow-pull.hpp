@@ -69,7 +69,7 @@ static int testSlowPull(){
             double t=double(j)/hz;
             V at=vec(point(a+forward(angle)*(float(t)*size*rate)));
             Pose p=f.sample(m,t,at,1,false,size,quickFollow);
-            V c=f.next(t,at,p,mon,size,releasePet(8));
+            V c=f.next(t,at,p,mon,size,Ink);
             // The drag threshold can take several seconds to cross at
             // 2 px/s. Exclude any walking before the pickup actually begins.
             if(start<0&&p.gripping)start=j;
@@ -81,7 +81,7 @@ static int testSlowPull(){
             if(first<0&&p.gripping&&p.drag>.999f)first=j;
             bool settled=first>=0&&j>=first+hz;
             if(first>=0&&j>first+9*hz)break;
-            Rig r(p,releasePet(8));
+            Rig r(p,Ink);
             int support=0;
             for(auto& l:r.feet)if(!l.front){
                 int i=int(l.side<0);

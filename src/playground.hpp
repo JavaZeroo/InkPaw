@@ -1,5 +1,6 @@
 #pragma once
 #include "pointer.hpp"
+#include "input-stream.hpp"
 #include "tracking.hpp"
 
 namespace ink {
@@ -69,6 +70,7 @@ struct Playground {
                 follow.changeScreen();engine.lastInput=now();
                 if(selected==10)engine.beginWake(engine.lastInput);
             }
+            PointerInput{now(),pt}.travel(engine);
             track=true;mouse=pt;
             selected=-1;
             if(holding){
@@ -108,18 +110,21 @@ struct Playground {
         if(fileHover){
             popup=true;
             if(bit==1)engine.voice(now());
-            else engine.button(now(),bit,true,pt);
+            else PointerInput{now(),pt}.edge(engine,bit,true);
             return;
         }
         holding=bit==1&&(pt-yarn).len()<25;
         if(holding){grab=yarn-pt;yarnPrior=yarn;coast={};}
-        engine.button(now(),bit,true,pt);
+        PointerInput{now(),pt}.edge(engine,bit,true);
     }
-    void release(int bit){
+    void release(int bit,V at){
+        if(!(engine.buttons&bit))return;
+        move(at,true);
         if(bit==1)holding=false;
-        engine.button(now(),bit,false,mouse);
+        PointerInput{now(),at}.edge(engine,bit,false);
     }
-    void wheel(V pt,int amount){move(pt,true);popup=loading=false;engine.scroll(now(),float(amount));}
+    void release(int bit){release(bit,mouse);}
+    void wheel(V pt,int amount){move(pt,true);popup=loading=false;PointerInput{now(),pt}.wheel(engine,float(amount));}
     // Integrate the last few pixels of yarn motion after the paw releases.
     // The free thread lags the ball, then settles on the trailing side.
     void rollYarn(float dt,double t){
@@ -147,8 +152,8 @@ struct Playground {
         float dt=float(std::clamp(t-last,.0,.09));last=t;
         rollYarn(dt,t);
         float shrink=zoom.advance(t,popup&&over&&inMenu(mouse),96);
-        engine.allowShake=config.shake&&!config.precision;engine.allowRoll=config.roll&&!config.precision;
-        engine.precise=config.precision||config.mode==3||zoom.inside;
+        engine.allowShake=config.shake&&config.playful();engine.allowRoll=config.roll&&config.playful();
+        engine.precise=config.precise()||config.mode==3||zoom.inside;
         engine.rest=2.f;engine.response=config.response;
         pose=follow.sample(engine,t,mouse,1,loading,track?96*shrink:size,config.maxSpeed);
         V to{382,220};
@@ -218,7 +223,7 @@ struct Playground {
         Pet kind=Pet(config.pet);
         position=follow.finish(t,to,mouse,pose,region,size,kind,track,track&&!holding);
         cue.update(t,config.pointerMode(),engine,mouse,follow.pursuit.tip,size);
-        if(config.precision)cue.pulse=0;
+        if(!config.playful())cue.pulse=0;
         if(!track&&pose.gripping){
             Rig grip(pose,kind);V hands{};
             for(const auto& leg:grip.feet)if(leg.front)hands=hands+grip.screen(leg.pad)*.5f;

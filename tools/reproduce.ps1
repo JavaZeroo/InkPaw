@@ -28,9 +28,7 @@ try {
         }
         Copy-Item -LiteralPath build.ps1,LICENSE -Destination $copy
         Copy-Item -LiteralPath tools/icon.cpp -Destination "$copy/tools"
-        Get-ChildItem src -File | Where-Object {
-            !$Original -or $_.Name -notin 'xiaohei.hpp','xiaoface.hpp'
-        } | Copy-Item -Destination "$copy/src"
+        Get-ChildItem src -File | Copy-Item -Destination "$copy/src"
         if ($Original) {
             Copy-Item -LiteralPath docs/original-notice.txt -Destination "$copy/docs"
         } else {

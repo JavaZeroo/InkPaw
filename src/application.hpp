@@ -5,6 +5,8 @@
 #include "textspace.hpp"
 #include "support.hpp"
 #include "daily.hpp"
+#include "pause-key.hpp"
+#include "frame-clock.hpp"
 
 namespace ink {
 inline LRESULT CALLBACK router(HWND,UINT,WPARAM,LPARAM);
@@ -47,7 +49,8 @@ struct App {
     Loudness* loud=nullptr;
     NOTIFYICONDATAW tray{};
     UINT taskbar=0;
-    bool running=true,paused=false,presenting=false,showingMenu=false,registered=false,raw=false,notified=false;
+    PauseKey pauseKey;
+    bool running=true,paused=false,presenting=false,showingMenu=false,raw=false,notified=false;
     SessionEvents sessions;
     FrameStats stats;
     enum SystemHold { Locked=1, Sleeping=2, Ending=4, Disconnected=8 };
@@ -132,6 +135,7 @@ struct App {
                         APP_NAME,MB_YESNO|MB_DEFBUTTON2|MB_ICONQUESTION)==IDYES)config=old;
                 }
             }
+            config.theme=MailTheme::read(ThemePreview::path(false));
             if(file!=Settings::file(false)||state!=Settings::Load::Current)queueWrite(now());
             sessions.start(ctrl);
             taskbar=RegisterWindowMessageW(L"TaskbarCreated");
@@ -155,7 +159,7 @@ struct App {
         tray.uFlags=NIF_MESSAGE|NIF_ICON|NIF_TIP|NIF_SHOWTIP;
         swprintf(tray.szTip,std::size(tray.szTip),L"墨爪 InkPaw · %ls · %ls · %ls%ls%ls\n单击设置，右键切换模式",
              workNames[int(workMode())],reason(),suspended()?L"已暂停":petNames[config.pet],
-             registered?L" · ":L"",registered?keyNames[config.hotkey]:L"");
+             pauseKey.key?L" · ":L"",pauseKey.key?keyNames[pauseKey.key]:L"");
         if(add){
             notified=Shell_NotifyIconW(NIM_ADD,&tray)!=FALSE;
             if(notified){
@@ -164,13 +168,17 @@ struct App {
             }
         }else if(notified)Shell_NotifyIconW(NIM_MODIFY,&tray);
     }
-    void bindKey(){
-        if(isolated||test)return;
-        if(registered)UnregisterHotKey(ctrl,1);
-        registered=config.hotkey&&RegisterHotKey(ctrl,1,keyMods(config.hotkey),'P');
-        panel.hotkeyFailed=config.hotkey&&!registered;
+    bool selectKey(int requested,bool initial=false){
+        bool accepted=test||isolated||pauseKey.bind(ctrl,requested);
+        if(accepted)config.hotkey=requested;
+        else if(pauseKey.key)config.hotkey=pauseKey.key;
+        panel.keyRejected=!accepted&&!initial;
+        panel.hotkeyFailed=!accepted&&!pauseKey.key&&config.hotkey!=0;
+        panel.keyConfirmed=accepted&&!initial&&requested!=0;
         notify(false);
+        return accepted;
     }
+    void bindKey(){selectKey(config.hotkey,true);}
     void hideLayers(){
         stats.interrupt();
         guard.request(false);
@@ -179,7 +187,7 @@ struct App {
     }
     void shutdown(){
         sessions.stop();hideLayers();guard.close();writing.probe.close();
-        if(registered){UnregisterHotKey(ctrl,1);registered=false;}
+        if(pauseKey.key)pauseKey.bind(ctrl,0);
         if(notified){Shell_NotifyIconW(NIM_DELETE,&tray);notified=false;}
         if(raw){RAWINPUTDEVICE device{1,2,RIDEV_REMOVE,nullptr};RegisterRawInputDevices(&device,1,sizeof(device));raw=false;}
         if(loud){loud->disconnect();loud->Release();loud=nullptr;}
@@ -252,9 +260,7 @@ struct App {
     }
     void ruleChange(){
         bool was=suspended();
-        watch={};policy.waiting=false;policy.temporary=-1;
-        if(!config.rules.enabled())policy={};
-        policy.evaluate(config.rules);
+        watch={};policy.rulesChanged(config.rules);
         applyPolicy(was);queueWrite(now());
     }
     void setWorkMode(WorkMode next){
@@ -307,7 +313,7 @@ struct App {
         AppendMenuW(menu,MF_STRING,1,L"打开设置…");
         SetMenuDefaultItem(menu,1,FALSE);
         std::wstring pauseLabel=this->pauseLabel();
-        if(registered){pauseLabel+=L"\t";pauseLabel+=keyNames[config.hotkey];}
+        if(pauseKey.key){pauseLabel+=L"\t";pauseLabel+=keyNames[pauseKey.key];}
         AppendMenuW(menu,MF_STRING,2,pauseLabel.c_str());
         AppendMenuW(menu,MF_SEPARATOR,0,nullptr);
         HMENU work=CreatePopupMenu();
@@ -321,7 +327,10 @@ struct App {
         AppendMenuW(menu,MF_STRING,7,L"应用规则与辅助功能…");
         if(policy.mode>=0&&!presenting)AppendMenuW(menu,MF_STRING,8,
             policy.temporary>=0?L"恢复应用规则":L"临时使用默认偏好");
-        for(Pet i:petOrder)AppendMenuW(pets,MF_STRING|checked(i==config.pet),20+i,petNames[i]);
+        for(int item=0;item<petCatalog.size();++item){
+            Pet i=petCatalog[item];
+            AppendMenuW(pets,MF_STRING|checked(i==config.pet),20+i,petNames[i]);
+        }
         AppendMenuW(menu,MF_POPUP,(UINT_PTR)pets,L"选择宠物");
         for(int i=0;i<int(std::size(rates));i++){
             wchar_t str[64]{};swprintf(str,64,i?L"%d FPS":L"自动（约 %d Hz）",i?rates[i]:monitor.hz);
@@ -352,7 +361,7 @@ struct App {
             policy.evaluate(config.rules);applyPolicy(was);
         }
         else if(cmd>=10&&cmd<=12)setWorkMode(WorkMode(cmd-10));
-        else if(cmd>=20&&cmd<20+PetCount)doPanel(Panel::Pet1+cmd-20);
+        else if(cmd>=20&&cmd<20+petCatalog.size())doPanel(Panel::Pet1+cmd-20);
         else if(cmd>=40&&cmd<40+int(std::size(rates))){config.rate=rates[cmd-40];changed();}
         motion.resume(now(),vec(mousePoint()));nextFrame=0;
     }
@@ -390,11 +399,14 @@ struct App {
             auto clip=Playground::acts[id-P::Play1];
             if(clip==Call||clip==Purr)play(clip);
         }
-        else if(id>=P::Pet1&&id<P::Pet1+PetCount){
-            panel.mailTry=panel.mailCopy=false;
-            config.pet=id-P::Pet1;pref=true;
-            if(isGuestCat(config.pet)){panel.startClip(Sit);panel.angle=0;}
-            else panel.startClip(Walk);
+        else if(id>=P::Pet1&&id<P::Pet1+petCatalog.size()){
+            // Tray and accessibility picks can arrive during a try-on.
+            // Keep the current animation and any unapplied palette intact.
+            if(config.pet!=LocalPet)config.lastBuiltin=releasePet(config.pet);
+            config.pet=id-P::Pet1;pref=config.pet!=LocalPet;
+            if(!panel.mailTry)panel.startClip(Walk);
+            if(config.reduced)panel.playing=false;
+            if(!pref)changed(false);
         }
         else if(id>=P::Mode1&&id<P::Mode1+pointerModes){
             config.mode=id-P::Mode1;pref=true;
@@ -411,17 +423,41 @@ struct App {
         else if(id>=P::Rest1&&id<P::Rest1+int(std::size(sleeps))){config.rest=sleeps[id-P::Rest1];pref=true;}
         else if(id>=P::Speed1&&id<P::Speed1+int(std::size(speedLimits))){config.maxSpeed=speedLimits[id-P::Speed1];pref=true;}
         else if(id>=P::Feel1&&id<P::Feel1+int(std::size(responseNames))){config.response=id-P::Feel1;pref=true;}
-        else if(id>=P::Key1&&id<P::Key1+keyCount){config.hotkey=id-P::Key1;bindKey();pref=true;}
+        else if(id>=P::Key1&&id<P::Key1+keyCount)pref=selectKey(id-P::Key1);
+        else if(id==P::AlternateKey&&panel.hotkeyFailed){
+            pref=selectKey(config.hotkey==1?2:1);
+            if(pref)panel.focus=P::Continue;
+        }
         else switch(id){
             case P::Slower:case P::Faster:config.adjustSpeed(id==P::Slower?-1:1);pref=true;break;
             case P::Pause:togglePause();break;
             case P::Rules:showDaily();break;
             case P::MailTry:
-                if(panel.tab!=0||(config.pet!=Ink&&config.pet!=Tabby))return;
+                if(panel.tab!=0)return;
+                panel.theme.begin(config.theme);
                 panel.mailTry=true;panel.mailCopy=false;panel.angle=-1.14f;
-                panel.startClip(Walk);panel.focus=P::MailWalk;break;
+                panel.startClip(Walk);panel.focus=P::MailWalk;
+                if(config.reduced)panel.playing=false;
+                break;
+            case P::ImportTheme:
+                if(!panel.mailTry||isolated||test)return;
+                hideLayers();editing=true;
+                panel.theme.browse(panel.window);
+                editing=false;motion.resume(now(),vec(mousePoint()));nextFrame=0;
+                break;
+            case P::DefaultTheme:
+                if(panel.mailTry)panel.theme.choose({});
+                break;
             case P::MailApply:case P::MailOff:case P::MailBack:
                 if(!panel.mailTry)return;
+                if(id==P::MailApply&&panel.theme.pending){
+                    if(isolated||test)return;
+                    if(panel.saveReadOnly||!panel.theme.apply(config.theme,ThemePreview::path(true))){
+                        MessageBoxW(panel.window,L"保存配色失败。请检查设置目录权限后重试，原配色已保留。",APP_NAME,MB_ICONWARNING);
+                        return;
+                    }
+                    changed(false);
+                }
                 if(id!=P::MailBack&&config.mail!=(id==P::MailApply)){
                     config.mail=id==P::MailApply;pref=true;
                 }
@@ -488,7 +524,8 @@ struct App {
             case P::RollIt:config.roll=!config.roll;pref=true;break;
             case P::VolumeIt:config.volume=!config.volume;checkAudio=0;pref=true;break;
             case P::Reset:{
-                bool was=suspended();config=Settings::firstUse();policy={};watch={};
+                bool was=suspended();auto installed=config.theme;
+                config=Settings::firstUse();config.theme=installed;policy={};watch={};
                 guard.failed=panel.pointerFailed=false;
                 if(daily.window)daily.list(config.rules);
                 bindKey();applyPolicy(was);pref=true;break;
@@ -581,7 +618,7 @@ struct App {
             break;
         case WM_RBUTTONUP:case WM_MBUTTONUP:
             if(panel.tab==3){
-                panel.game.release(msg==WM_RBUTTONUP?2:4);
+                panel.game.release(msg==WM_RBUTTONUP?2:4,panel.xy(lp));
                 if(!panel.game.engine.buttons&&GetCapture()==w)ReleaseCapture();
                 return 0;
             }
@@ -594,7 +631,7 @@ struct App {
         }
         case WM_LBUTTONUP:{
             V pt=panel.xy(lp);int id=panel.down;panel.down=0;
-            if(id==Panel::Field)panel.game.release(1);
+            if(id==Panel::Field)panel.game.release(1,pt);
             if(GetCapture()==w&&!panel.game.engine.buttons)ReleaseCapture();
             if(id!=Panel::Field&&panel.at(pt)==id&&id!=Panel::Size&&id!=Panel::Timeline)doPanel(id);
             panel.redraw();return 0;
@@ -651,7 +688,7 @@ struct App {
                (usableField(writing.s.box)&&PtInRect(&writing.s.box,point(at))));
     }
     const MSG* dispatchedInput=nullptr;
-    double lastPacket=-1;
+    InputStream input;
     bool retryPressDpi=false;
     void resolvePressDpi(){
         if(!retryPressDpi)return;
@@ -684,13 +721,13 @@ struct App {
         }else resolvePressDpi();
         if(expired)motion.releaseTap(t);
         writing.mouseAction(t,click&&!motion.isDrag&&!motion.releaseMoved(at),inside);
-        motion.button(t,bit,pressed,at,dpi);
+        PointerInput{t,at}.edge(motion,bit,pressed,dpi);
     }
     void wheel(double t,float delta,V at){
         bool inside=busyEditing(at);
         writing.mouseAction(t,false,inside);
         motion.allowRoll=config.roll&&config.playful();
-        motion.scroll(t,delta,inside);
+        PointerInput{t,at}.wheel(motion,delta,inside);
     }
     void rawInput(HRAWINPUT h){
         if(suspended()||showingMenu||editing)return;
@@ -715,36 +752,18 @@ struct App {
         mousePacket(t,tick,msg?msg->time:tick,pt,f,static_cast<SHORT>(m.usButtonData));
     }
     void mousePacket(double arrival,DWORD tick,DWORD stamp,POINT pt,WORD f,SHORT delta){
-        // Tick times wrap at 32 bits and have coarser resolution than
-        // the animation clock. Never rewind a frame or reorder edges.
-        LONG delay=std::max<LONG>(0,LONG(tick-stamp));
-        double t=std::min(arrival,std::max({motion.t0,lastPacket,arrival-.001*delay}));
-        lastPacket=t;
-        // After a long interruption only releases are needed. Reconcile
-        // still-held buttons in the next live poll instead of replaying
-        // a burst of expired clicks and scrolls on top of another app.
-        bool recent=delay<=TapSequence::recoveryMs;
-        if(recent&&motion.buttons&&!motion.isDrag){
-            resolvePressDpi();
-            motion.checkDrag(t,vec(pt));
-        }
-        for(int i=0;i<3;i++){
-            if(recent&&(f&(1<<(2*i))))mouseButton(t,1<<i,true,vec(pt));
-            if(f&(2<<(2*i)))mouseButton(t,1<<i,false,vec(pt),!recent);
-        }
-        if(recent&&(f&(RI_MOUSE_WHEEL|RI_MOUSE_HWHEEL)))wheel(t,delta,vec(pt));
+        input.dispatch(arrival,motion.t0,tick,stamp,vec(pt),f,delta,
+            [&](PointerInput e){
+                if(motion.buttons&&!motion.isDrag)resolvePressDpi();
+                e.travel(motion);
+            },
+            [&](PointerInput e,int bit,bool down,bool expired){mouseButton(e.time,bit,down,e.at,expired);},
+            [&](PointerInput e,float amount){wheel(e.time,amount,e.at);});
     }
     template<class HasPending>
     void pollButtons(double t,V at,int observed,HasPending hasPending){
-        int changed=observed^(motion.buttons|editingButtons);
-        // The live cursor may already be past a queued release. Even
-        // matching button masks can hide a release and a second press.
-        // Keep drawing at the live point but classify only drained input.
-        bool undecided=motion.buttons&&!motion.isDrag;
-        bool queued=(changed||undecided)&&hasPending();
-        motion.deferFrameDrag=queued&&undecided;
-        if(!changed||queued)return;
-        for(int bit:{1,2,4})if(changed&bit)mouseButton(t,bit,(observed&bit)!=0,at);
+        InputStream::reconcile(motion,editingButtons,observed,hasPending,
+            [&](int bit,bool pressed){mouseButton(t,bit,pressed,at);});
     }
     void pollButtons(double t,V at,int observed){
         pollButtons(t,at,observed,[this](){
@@ -761,13 +780,9 @@ struct App {
         switch(msg){
         case WM_INPUT:rawInput((HRAWINPUT)lp);break;
         case WM_REOPEN:
-#ifndef INKPAW_ORIGINAL
-            if(wp==1)doPanel(Panel::Pet1+XiaoHei);
-            else
-#endif
-                showPanel();
+            showPanel();
             return 0;
-        case WM_HOTKEY:if(wp==1)togglePause();return 0;
+        case WM_HOTKEY:if(wp==WPARAM(pauseKey.id)&&(pauseKey.key||test||isolated))togglePause();return 0;
         case WM_VOLUME_EVENT:
             if(config.volume&&config.playful()&&!suspended()){
                 motion.voice(now());
@@ -999,11 +1014,6 @@ struct App {
         double submitted=now();
         stats.push(submitted,submitted-t,monitor,config.rate,frameState,activeHz,stroke?motion.clicked:-1);
     }
-    static void schedule(double& deadline,double t,int hz){
-        double period=1.0/hz;
-        if(deadline<=0||deadline<t-period*1.45)deadline=t+period;
-        else {deadline+=period;if(deadline<t+.00004)deadline+=period;}
-    }
     void run(){
         Timer timer;
         while(running){
@@ -1039,7 +1049,7 @@ struct App {
             if(watchKeys&&t>=nextKeys)checkShortcuts(t);
             if(!suspended()&&!isolated&&t>=nextFrame){
                 graphics(t);
-                schedule(nextFrame,t,std::max(1,activeHz));
+                FrameClock::advance(nextFrame,t,activeHz);
             }
             bool view=panel.isOpen()&&(panel.playing||panel.tab==3);
             if(view&&t>=uiDue){
@@ -1056,14 +1066,16 @@ struct App {
                 }else panel.advance(t);
                 InvalidateRect(panel.window,&area,FALSE);
                 UpdateWindow(panel.window);
-                schedule(uiDue,t,std::min(panel.tab==3?240:120,monitor.target(config.rate)));
+                FrameClock::advance(uiDue,t,std::min(panel.tab==3?240:120,monitor.target(config.rate)));
             }
-            double next=(suspended()||isolated)?t+1:nextFrame;
-            if(checkRules)next=std::min(next,watch.next);
-            if(watchKeys)next=std::min(next,nextKeys);
-            if(view)next=std::min(next,uiDue);
-            if(writeDue>0)next=std::min(next,writeDue);
-            timer.restUntil(next);
+            FrameClock clock(t);
+            clock.include(!suspended()&&!isolated,nextFrame);
+            clock.include(checkRules,watch.next);
+            clock.include(watchKeys,nextKeys);
+            clock.include(view,uiDue);
+            clock.include(writeDue>0,writeDue);
+            clock.include(loud!=nullptr,checkAudio);
+            timer.restUntil(clock.wake);
         }
     }
 };

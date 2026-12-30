@@ -42,7 +42,7 @@ static int testWheelInterrupts(){
                 if(i==press)CHECK(d.pose.lift>0&&rate<.01f);
                 if(i>=press+.16f*hz)CHECK(d.pose.ball==0);
                 if(d.pose.hit>.60f&&d.pose.reach==1){
-                    V toe=pawOnScreen(Rig(d.pose,XiaoHei),d.center,d.px/56,0);
+                    V toe=pawOnScreen(Rig(d.pose,Ink),d.center,d.px/56,0);
                     tipError=std::max(tipError,(toe-q).len());landed=true;
                 }
             }
@@ -148,7 +148,7 @@ static int testEditorTurns(){
             d.frame(t,d.app.writing.s.box,false,&feet);d.app.writing.departed=false;
             if(!i)continue;
             if(i==hz*2-1)CHECK(d.app.space.stage==TextSpace::Parked);
-            Rig r(d.pose,XiaoHei),prev(last,XiaoHei);
+            Rig r(d.pose,Ink),prev(last,Ink);
             yawRate=std::max(yawRate,std::abs(angleDiff(last.yaw,d.pose.yaw))*hz);
             headRate=std::max(headRate,(r.head-prev.head).len()*hz);
             V dc=d.center-prior;
@@ -170,7 +170,7 @@ static int testClickRange(){
     for(int hz:{30,60,120,165,240,540})for(float dpi:{1.f,1.5f,2.f})
     for(int dir=0;dir<8;dir++)for(int style:{1,3}){
         V q{400,480},axis=forward(pi*dir*.25f);
-        DesktopTrace d(q,pi*dir*.25f,84,dpi,XiaoHei,style),control(q,pi*dir*.25f,84,dpi,XiaoHei,style);
+        DesktopTrace d(q,pi*dir*.25f,84,dpi,Ink,style),control(q,pi*dir*.25f,84,dpi,Ink,style);
         double contact=-1,arrival=-1;
         bool signaled=false;
         contacts.start();
@@ -198,7 +198,7 @@ static int testClickRange(){
                 ++close;
             }
             if(d.pose.hit>.6f&&d.pose.reach==1){
-                Rig r(d.pose,XiaoHei);
+                Rig r(d.pose,Ink);
                 V at=pawOnScreen(r,d.center,d.px/56,0);
                 error=std::max(error,(at-d.at).len());
             }

@@ -205,7 +205,7 @@ struct HaulSteps {
 // support the pad stays at one desktop point. A displaced leg must take
 // a real recovery step before another point can be assigned.
 struct GroundContacts {
-    static constexpr float touchTolerance=.041f;
+    static constexpr float touchTolerance=Leg::touchTolerance;
     struct Toe {
         V anchor{},correction{};
         float swing=1,clearance=0,lower=0;
@@ -365,6 +365,13 @@ struct GroundContacts {
                 float z=std::sin(pi*u);
                 out.shift=toe.correction*(1-sm(0,1,u));
                 out.rise=z*toe.clearance;
+                // A recovery step may overlap the scheduled hind swing.
+                // Both lift the same paw. Blend their heights in quadrature
+                // so neither arc is lost or doubled before a load transfer.
+                if(!leg.front&&p.ground.hauling&&leg.pad.z>3.42f&&out.rise>0){
+                    float planned=leg.pad.z-3.42f;
+                    out.rise=std::sqrt(planned*planned+out.rise*out.rise)-planned;
+                }
                 if(u==1){
                     toe.correction={};out.rise=0;
                     if(grounded){toe.anchor=nominal;out.support=toe.held=loaded=true;}

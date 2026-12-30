@@ -2,6 +2,20 @@
 
 Windows x64 桌面宠物。直接运行 `release/InkPaw.exe`，日常操作见《使用说明.txt》。C++17 和 Win32 实现，使用系统图形接口。资源随程序打包，无需联网。建议使用 Windows 11 或 Windows 10 22H2。
 
+## 1.17.0 维护入口
+
+在仓库根目录运行 `.\build.ps1 -Stage -Test -Extended`。本地验证发布流程使用 `.\tools\reproduce.ps1 -Test -StageRelease`，会在两个空目录分别构建，核对版本和[发布说明](releases/v1.17.0.md)中的 SHA-256。仅 GitHub Actions 的版本标签任务对外发布，操作见[分发说明](distribution.md)。
+
+| 修改目标 | 代码入口与约束 | 回归入口 |
+| --- | --- | --- |
+| 手势、输入事件排序 | [输入事件](../src/input-stream.hpp)保留按键边沿、时间及同一份位置。桌面和[试玩场](../src/playground.hpp)共用手势判断 | [跨帧输入](../tests/input116.hpp) |
+| 调度、热键 | [帧时钟](../src/frame-clock.hpp)推进下一帧时间，避免落后时连补多帧。[热键](../src/pause-key.hpp)在替换成功后释放旧注册 | [暂停与调度](../tests/desktop117.hpp) |
+| 新宠物与外观 | [角色目录](../src/pets.hpp)区分可保存的编号与本次运行的插件位置。设置、辅助功能和托盘共用此目录。试穿的临时颜色独立于持久化配置 | [渲染器与布局](../tests/renderer117.cpp) · [配色读写](../tests/theme117.hpp) |
+| 动作落点 | [骨架](../src/rig.hpp)负责抬腕弧线，[接触约束](../src/contacts.hpp)合并补步与计划抬脚。修改渲染时应复用宿主骨架 | [落点](../tests/backtap.hpp) · [拖动矩阵](../tools/validate-pulls.cpp) |
+| 性能与提交流程 | [基准](../src/benchmark.hpp)独立于程序入口。默认通过[隔离桌面脚本](../tools/benchmark.ps1)运行，避免影响当前指针 | [测量步骤](performance-117.md) |
+
+设置格式为 3。首次改写旧格式前制作 `.pre-1.17` 快照，旧编号失效时回到黑猫。用户选用插件期间保存的是最后选择的内置宠物。测试用的 DLL 由源码现场编译，私有文件不应作为构建输入。更多内容见[插件与配色包](plugins.md)、[版本验收](roadmap-1.17.md)和[签名预审](signing.md)。
+
 ## 1.16.0 常驻体验和回归
 
 - 用 `./build.ps1 -Stage -Test -Extended` 验证主程序。发布候选可用 `./tools/reproduce.ps1 -Test` 运行两份独立构建。仅主程序交付给用户。各项结果和待验收事项见 [1.16 记录](validation-1.16.md)。
@@ -29,9 +43,9 @@ Windows x64 桌面宠物。直接运行 `release/InkPaw.exe`，日常操作见�
 .\build\candidate\InkPaw.exe --benchmark 120 168 6 ink 2 200
 ```
 
-参数依次是目标帧率、实际绘制尺寸（物理像素）、时长（秒）、角色、指针模式和模拟缩放百分比。指针模式 0、1、2 分别为系统指针、圆点和爪印。最后一行模拟 84 逻辑像素在 200% 下的绘制负载。基准测试不会移动或替换实际系统指针。程序输出提交速度、首帧提交耗时、帧间隔、工作耗时、单核 CPU 占比、工作集、GDI 句柄和落脚结果。提交速度受系统调度影响，不能作为显示器实显帧率或端到端输入延迟。有效落脚样本为零也会返回失败。
+参数依次是目标帧率、实际绘制尺寸（物理像素）、时长（秒）、保留参数 `ink`（固定黑猫）、指针模式和模拟缩放百分比。指针模式 0、1、2 分别为系统指针、圆点和爪印。最后一行模拟 84 逻辑像素在 200% 下的绘制负载。基准测试不会移动或替换实际系统指针。程序输出提交速度、首帧提交耗时、帧间隔、工作耗时、单核 CPU 占比、工作集、GDI 句柄和落脚结果。提交速度受系统调度影响，不能作为显示器实显帧率或端到端输入延迟。有效落脚样本为零也会返回失败。
 
-在实际桌面跑长时间观察时，启动候选版，找到主进程的 PID，再运行下方命令。脚本只读进程计数器，默认持续 8 小时，每 30 秒写出一条采样。分开记录运行中的工作、待机及睡眠时段。将混合屏幕、中文输入法、低配设备、暂停、锁屏、重启资源管理器和恢复指针安排在有人工观察的交互环境中。
+在实际桌面跑长时间观察时，启动待测版本，找到主进程的 PID，再运行下方命令。脚本只读进程计数器，默认持续 8 小时，每 30 秒写出一条采样。分开记录运行中的工作、待机及睡眠时段。将混合屏幕、中文输入法、低配设备、暂停、锁屏、重启资源管理器和恢复指针安排在有人工观察的交互环境中。
 
 ```powershell
 $inkId = [int](Read-Host '墨爪主进程 PID')
@@ -51,7 +65,7 @@ $inkId = [int](Read-Host '墨爪主进程 PID')
 
 ### 重做对比视频
 
-把 1.13.0 的源码解压至 `build/v113`，确保其中有 `src/application.hpp`。准备好 MinGW-w64、Python 3 和支持 libx264 的 FFmpeg，运行以下命令。
+在 1.14.0 的独立源码目录中，把 1.13.0 的源码解压至 `build/v113`，确保其中有 `src/application.hpp`。准备好 MinGW-w64、Python 3 和支持 libx264 的 FFmpeg，运行以下命令。
 
 ```powershell
 python tools/interaction-film.py build/v113/src build/InkPaw-1.14.0-preview.mp4
@@ -77,43 +91,50 @@ python tools/interaction-film.py build/v113/src build/InkPaw-1.14.0-preview.mp4
 
 ## 1.12.2 站位与背身拍爪（历史版本）
 
-[1.12.1 与 1.12.2 并排动图](media/back-tap-compare.gif)　·　[下载当时的 60 帧慢放](https://github.com/JavaZeroo/InkPaw/releases/download/v1.12.2/InkPaw-1.12.2-back-tap.mp4)
-
 在 [Cat Cursor 动作页](https://play.catcursor.space/#sheet) 选择 Left paw、朝上和 Show bones，可以逐帧观察左前爪从左侧抬起，落回胸前。实际向上移动后单击，指针落在身体轮廓内，前爪拍下时被身体遮住。
 
 - [站位](../src/pointer.hpp) 用同一套投影计算停步位置、爪心和落点反馈。桌面允许猫身挡住图标和超出屏幕边缘。指针层仍使用 Windows 的实际坐标。设置的试玩场单独限制画布边界，编辑区避让仍在桌面跟随后计算。
 - [动作](../src/motion.hpp) 将左键、右键、中键分别对应到左爪、右爪、双爪。按键不改变身体朝向。朝向变化时，停步距离随透视连续变化。以 84 像素的黑猫为例，正背身的轮廓下缘在指针下方约 27 像素。
-- [骨架](../src/rig.hpp) 通过相机的逆投影把爪垫放到地面。触地前完成横向移动，收爪时先抬腕。肩颈稍晚于前爪压下，再平滑回弹。罗小黑抬爪时会多让开一点脸颊。
+- [骨架](../src/rig.hpp) 通过相机的逆投影把爪垫放到地面。触地前完成横向移动，收爪时先抬腕。肩颈稍晚于前爪压下，再平滑回弹。
 - [绘制](../src/render.hpp) 在猫身下面画落点波纹，允许身体遮住爪子和部分波纹。桌面和预览共用同一套遮挡顺序。
 - [步态](../src/footwork.hpp) 以实际接触地面的脚掌数量决定何时收脚，给拖动松手后的重心交接留出时间。快速奔跑的腾空阶段独立处理。
 - [背身测试](../tests/backtap.hpp) 从最终骨架读取爪心投影，检查抬起时新露出的轮廓、落地坐标、支撑脚、身体朝向和波纹。屏幕边缘和角落也计入命中误差。[松手测试](../tests/transfer.hpp) 覆盖低速、暂停和从拖动恢复站姿的支撑交接。
 
 ## 1.12.1 背身拍爪（历史版本）
 
-- [同轨迹慢放](https://github.com/JavaZeroo/InkPaw/releases/download/v1.12.1/InkPaw-1.12.1-back-tap.mp4) 依次演示正背身、斜背身与屏幕上沿。左侧是 1.12.0，右侧是 1.12.1。
 - [输入与动作](../src/motion.hpp) 将鼠标按键和实际伸出的前爪分开记录。斜背身时在按下瞬间选定朝向目标的一侧。连击仍以原始按键计时，双爪动作保留。
 - [骨架](../src/rig.hpp) 在屏幕平面让腕部绕开臀部。抬起和收回的侧向偏移在落点处归零。肘部单独弯曲，躯干朝向与支撑脚保持独立。[绘制](../src/animal.hpp) 在翻腕时显示肉垫，拍下后留出脚趾轮廓。
 - [停靠](../src/pointer.hpp) 记录上一次实际显示的位置是否受屏幕边缘约束。到达约束位置后原地点击，前爪沿目标方向伸出，最大伸展范围以外的落点由鼠标层标注。追赶远处鼠标时保留 1.12 的分级响应。
-- [专项测试](../tests/backtap.hpp) 覆盖 3 种猫、5 个朝向、3 种大小、6 种刷新率与 5 种停靠场景。逐帧核对爪尖投影、肘部位置、支撑点、可见像素与连击转拖动。靠边伸爪按方向和落点提示验证，未计入普通点击的命中误差。
+- [专项测试](../tests/backtap.hpp) 覆盖内置猫、5 个朝向、3 种大小、6 种刷新率与 5 种停靠场景。逐帧核对爪尖投影、肘部位置、支撑点、可见像素与连击转拖动。靠边伸爪按方向和落点提示验证，未计入普通点击的命中误差。
 
 ## 复现首页动画
 
-准备 Windows、MinGW-w64、Python 3 和 FFmpeg。将 `ffmpeg` 加入 PATH 或用环境变量 `FFMPEG` 指定完整路径。只生成邮差猫横幅、三个动作卡片和宠物图鉴时，运行 `python tools/showcase.py`。
+准备 Windows、MinGW-w64、Python 3 和 FFmpeg。将 `ffmpeg` 加入 PATH 或用环境变量 `FFMPEG` 指定完整路径。在仓库根目录运行 `python tools/showcase.py`，生成的图片和动画位于 `docs/media`。
 
-如果还要生成慢拖对照，先从本地的 `v1.15.0` 标签提取旧版源码。以下命令在仓库根目录运行，输出到 `docs/media`。
+- [首页演示工具](../tools/showcase.cpp)使用桌面程序的动画和绘制代码。以 120 Hz 模拟鼠标与快捷键，按 30 帧/秒输出横幅和三张动作卡片。横幅里黑猫挎着海蓝色邮包，拖动、拍爪、盖章和投递后回到起点。
+- [合成脚本](../tools/showcase.py)同时生成八只内置宠物的图鉴 `pets.png` 和 24 帧/秒的换色动画 `postmates.gif`。八只宠物坐着试穿同一款邮包，依次从内置配色切换到海蓝，再恢复原色。
+
+### 复现 1.15 与 1.16 的历史慢拖对照
+
+[对照工具](../tools/pickup-film.cpp)会把所在目录的 `src` 编译成右侧画面，画面标签固定为 1.16.0。请使用对应标签的源码在独立目录重放，避免误用 1.17 的引擎。确保本地有 `v1.15.0` 和 `v1.16.0` 标签，在仓库根目录运行以下命令。结果写入 `build/v116/docs/media/pickup-compare.gif`，不覆盖当前首页。
 
 ```powershell
 New-Item -ItemType Directory -Force -Path build
 git archive --format=zip -o build/v115.zip v1.15.0 src
+git archive --format=zip -o build/v116.zip v1.16.0 src tests/traction.hpp tools/pickup-film.cpp tools/pickup-film.py
 Expand-Archive -LiteralPath build/v115.zip -DestinationPath build/v115 -Force
-python tools/showcase.py --compare build/v115/src
+Expand-Archive -LiteralPath build/v116.zip -DestinationPath build/v116 -Force
+Push-Location build/v116
+try {
+    python tools/pickup-film.py ../v115/src
+} finally {
+    Pop-Location
+}
 ```
 
-- [首页横幅和卡片](../tools/showcase.cpp)使用桌面程序的动画和绘制代码。以 120 Hz 模拟鼠标与快捷键，按 30 帧/秒输出。黑猫穿上邮差猫装扮，拖动、拍爪、盖章和投递后回到起点。
-- 只生成对照时，运行 `python tools/pickup-film.py build/v115/src`。[对照工具](../tools/pickup-film.cpp)分别用 1.15.0 和 1.16.0 的引擎，回放同一条 60 Hz 的整数坐标轨迹。84 px 黑猫从按下开始，沿右下 45° 方向以 58.8 px/s 慢拖。每个采样帧都保留，以 20 帧/秒播放。两版都在第 25 帧抓稳，从该帧起统计 60 帧的后脚落地。A 和 B 区分左右后脚，实心表示支撑，空心表示抬起。
-- [合成脚本](../tools/pickup-film.py)检查每帧的序号和指针坐标。两个原生进程分别检查落脚序列与支撑脚位移。全程使用离屏模拟输入，不移动系统光标，不读取剪贴板，不录制桌面。对比样本的适用范围见 [1.16 验收记录](validation-1.16.md)。
+两版引擎回放同一条 60 Hz 的整数坐标轨迹。84 px 黑猫从按下开始，沿右下 45° 方向以 58.8 px/s 慢拖。每个采样帧都保留，以 20 帧/秒播放。两版都在第 25 帧抓稳，从该帧起统计 60 帧的后脚落地。A 和 B 区分左右后脚，实心表示支撑，空心表示抬起。
 
-历史演示请在相应标签下复现，参见 [1.15.0](https://github.com/JavaZeroo/InkPaw/blob/v1.15.0/docs/development.md#复现首页动画) 和 [1.13.0](https://github.com/JavaZeroo/InkPaw/blob/v1.13.0/docs/development.md#复现首页动画) 的说明。
+[合成脚本](../tools/pickup-film.py)检查每帧的序号和指针坐标。两个原生进程分别检查落脚序列与支撑脚位移。全程使用离屏模拟输入，不移动系统光标，不读取剪贴板，不录制桌面。对比样本的适用范围见 [1.16 验收记录](validation-1.16.md)。
 
 ## 1.12.0 的变化（历史版本）
 
@@ -122,16 +143,7 @@ python tools/showcase.py --compare build/v115/src
 - **慢拖和转向**　长按时区分追赶和抓住。距离太远时按剩余路线转身，前爪够得到才抓。抓住时先收住前一个跑步动作，肩背起伏后由后腿接力。低速下把拖动距离累加到下一步，参考最近的鼠标报告间隔决定何时收脚。松手后左右前爪先后落地，再走回停靠位。高刷屏上的一像素小跳交给腕部补偿。试玩场保留分数像素定位。
 - **输入区**　编辑区内滚动、重定位、选字、粘贴以及候选区操作都会保留避让。按住选字时先保留原编辑区，松开后再判断位置。原生 EDIT 滚出视野的虚拟插入点不会改变避让边界。离开时从当前站位启动追赶，转身速度限制与正常跟随一致。
 - **滚轮**　高精度滚轮按同方向累计。一次连续滚动通常只在累计达到 120 个滚轮单位时翻身一次，超过 240 毫秒的停顿可开始下一段。反向滚动会重新累计。输入区内和快速移动时只保留轻微反应。按键打断翻滚时沿较短角度收身。`Roll=0` 可关闭滚轮翻身，旧版配置默认开启。
-- **绘制**　合并罗小黑外轮廓和输出，跳过已完全覆盖的背景混合，缩小低透明度阴影的计算区。沿用原来的图像尺寸、抗锯齿与骨架投影。
-
-## 罗小黑
-
-1.11 根据用户提供的猫形三视图添加了罗小黑。第一次使用时显示新角色，已有配置保留上次选择。可在「外观」页或托盘菜单的「选择宠物」中切换。原来的八只宠物编号不变。罗小黑的配置编号为 8，眼睛颜色固定，切换时保留黑猫的眼睛设置。
-
-- `src/xiaoface.hpp` 根据头部转角计算两眼的透视、耳朵遮挡和脸颊外轮廓。坐下回望时，视线和头部独立于躯干。
-- `src/rig.hpp` 和 `src/xiaohei.hpp` 负责坐姿、四肢和尾巴。行走、奔跑和拖动继续使用屏幕坐标下的脚掌支撑点。
-- `src/inkpath.hpp` 在分层窗口的原有画布上绘制三次贝塞尔轮廓。程序没有外部贴图依赖。
-- `tests/xiaohei.hpp` 检查 120 个朝向和正、侧、背面特征。`tests/traction.hpp` 对黑猫和罗小黑都进行位图落点测试。
+- **绘制**　合并外轮廓和输出，跳过已完全覆盖的背景混合，缩小低透明度阴影的计算区。沿用原来的图像尺寸、抗锯齿与骨架投影。
 
 ## 动画
 
@@ -186,8 +198,7 @@ python tools/showcase.py --compare build/v115/src
 - `build\editor.exe` 提供独立的本机多行文本框。点击输入框并打字，确认宠物走到框外。停笔后再点击上方说明文字，验证恢复跟随。程序只检查自己的透明图层是否覆盖输入框，输出计数，不保存文本。
 - 完成以上任一测试构建后，单独运行 `build\typing.exe`。点击白色测试区，保持鼠标静止，依次按 Enter、Shift、Shift + Enter，等一秒后查看统计。窗口在自己获得焦点时分别用空指针和隐藏标志模拟编辑器。正常结果为「指针隐藏」大于 0，宠物及圆点缺失均为 0。关闭测试窗口即结束。
 - `release\InkPaw.exe --benchmark 120 84 6` 以 120 Hz 为目标，在透明窗口中用 84 像素的黑猫运行 6 秒。内置轨迹覆盖自然档步行、紧跟档追赶和折返。测试包含跟随、关节、绘制与图层提交，`maxSlipPx` 根据系统返回的窗口位置计算支撑脚最大位移。显示器和桌面合成器会影响最终显示效果。
-- `release\InkPaw.exe --benchmark 120 84 6 xiaohei` 对罗小黑运行同一测试。帧率表示程序成功提交的帧数，实际显示效果还取决于屏幕和系统负载。
-- `--xiaohei` 切换到罗小黑，`--settings` 打开设置，`--quiet` 启动到托盘，`--quit` 请求正在运行的实例退出。诊断参数 `--panel-test` 只显示设置页，不启动桌面宠物、不保存设置。
+- `--settings` 打开设置，`--quiet` 启动到托盘，`--quit` 请求正在运行的实例退出。诊断参数 `--panel-test` 只显示设置页，不启动桌面宠物、不保存设置。
 
 ## 1.11 与 1.12 的同轨迹对比
 
@@ -195,16 +206,6 @@ python tools/showcase.py --compare build/v115/src
 
 ```powershell
 python tools/daily-film.py build/v111/src
-```
-
-## 罗小黑动作预览
-
-在项目根目录使用 MinGW-w64 构建离屏演示工具，再用装有 Pillow 的 Python 运行合成脚本。FFmpeg 需要支持 libx264。演示只回放合成的指针轨迹和快捷键事件，开场三视图来自程序的实际绘制。视频保存在 `build\lab22\preview.mp4`，生成预览无需系统鼠标或桌面录制权限。
-
-```powershell
-New-Item -ItemType Directory -Force -Path build\lab22
-g++ -std=c++17 -O2 -ffast-math -static -s -municode -DUNICODE -D_UNICODE -DNOMINMAX -D_WIN32_WINNT=0x0A00 -DWINVER=0x0A00 -finput-charset=UTF-8 -Isrc tools/xiaohei-demo.cpp -o build/lab22/xiaohei-demo.exe -lgdiplus -lgdi32 -luser32 -lshell32 -lshcore -lole32 -luuid -lwinmm -ldwmapi -ladvapi32
-python tools/xiaohei-film.py
 ```
 
 ## 输入处理

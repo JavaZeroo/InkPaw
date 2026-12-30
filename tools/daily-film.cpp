@@ -24,7 +24,7 @@ const Chapter scenes[]={
     {L"反向长拖",L"目标在左边，身体仍朝右",L"先转向，再追上并抓住",
      L"按住左键，向左快速移过 1,300 像素。上方放大同一帧的姿势，下方保留完整路线。",196,2,.49f,pi*.5f,{1610,420},{685,343}},
     {L"输入框内滚动",L"滚动后又回到文字上",L"认得原来的编辑区，留在外面",
-     L"开始编辑后，小黑先让开。1.5 秒时在框内滚动一格，模拟输入区域保持不变。",244,2,1.f,-.68f,{960,650},{370,268}},
+     L"开始编辑后，小猫先让开。1.5 秒时在框内滚动一格，模拟输入区域保持不变。",244,2,1.f,-.68f,{960,650},{370,268}},
     {L"轻滚与连续滚动",L"微动也翻身，连续滚动不停转",L"微动只动耳朵，连续滚动只翻一次",
      L"先给一个很小的滚轮信号，随后连续滚动。翻身也可以在偏好设置中关闭。",231,2,2.5f,-.47f,{900,520},{308,328}},
 };
@@ -52,7 +52,7 @@ struct Scene {
     V at{},center{};
     Pose p;
     Scene(int index):id(index),previous(index==3?-150:-84),c(scenes[index]){
-        a.test=true;a.config.pet=XiaoHei;a.config.size=84;a.config.response=2;
+        a.test=true;a.config.pet=Ink;a.config.size=84;a.config.response=2;
         a.config.shake=a.config.sound=false;a.config.mode=1;a.config.maxSpeed=quickFollow;
         a.monitor.work=a.monitor.screen={0,0,1920,1080};a.monitor.hz=120;
         at=c.start;
@@ -108,10 +108,10 @@ struct Scene {
 #ifdef INKPAW_111
         p=a.follow.sample(a.motion,t,at,1,false,84,quickFollow);
         a.space.prepareAction(t,p,a.motion);
-        center=a.follow.next(t,at,p,a.monitor,84,XiaoHei,false);
+        center=a.follow.next(t,at,p,a.monitor,84,Ink,false);
         bool resume=a.motion.buttons||t-a.motion.clicked<.095||t-a.motion.lastScroll<.12;
         center=a.space.place(t,at,center,84,1,a.monitor.work,a.writing.s.box,resume,p,a.motion);
-        center=a.follow.finish(t,center,at,p,a.monitor,84*a.space.renderScale,XiaoHei,a.space.stage==TextSpace::Following);
+        center=a.follow.finish(t,center,at,p,a.monitor,84*a.space.renderScale,Ink,a.space.stage==TextSpace::Following);
 #else
         float zoom=1;
         center=a.advancePet(t,at,84,zoom,false,a.writing.s.box,p);
@@ -151,7 +151,7 @@ struct Film {
         g.label(L"墨爪  InkPaw",{111,23,340,64},31,inkColor,true);
         g.fill({349,32,105,43},0xddeedb,22);
         g.label(L"1.12.2",{349,31,105,43},25,green,true,1);
-        g.label(L"罗小黑   /   相同鼠标轨迹对比",{790,22,760,64},27,muted,false,2);
+        g.label(L"黑猫   /   相同鼠标轨迹对比",{790,22,760,64},27,muted,false,2);
         wchar_t n[16];swprintf(n,16,L"%02d",scene.id+1);
         g.label(n,{51,103,81,71},49,0x82a77b,true);
         g.label(c.name,{145,101,1000,72},48,inkColor,true);

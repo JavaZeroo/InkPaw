@@ -6,7 +6,7 @@ static int testRearTaps(){
     float error=0,turn=0,shift=0,settling=0,maximumSpan=0;
     TractionMeter feet;
     std::vector<Color> pixels(256*288);
-    for(Pet kind:{Ink,Tabby,XiaoHei})for(int hz:{30,60,120,165,240,540})
+    for(Pet kind:{Ink,Tabby})for(int hz:{30,60,120,165,240,540})
     for(int dir=-2;dir<=2;++dir)for(float logical:{40.f,84.f,208.f})
     for(int stop=0;stop<5;++stop){
         float dpi=1.f+.5f*((stop+dir+2)%3);
@@ -128,7 +128,7 @@ static int testRearTaps(){
     printf("Rear tap: %d taps (%d edge), %d visible paw checks, %d repeats into drag. Max pad error %.6f px, turn %.6f deg, parked %.6f px, settling %.6f px.\n",
            taps,edges,shapes,retaps,error,turn*180/pi,shift,settling);
     printf("Rear view: %d hotspot ripples, longest projected reach %.2f units.\n",ripples,maximumSpan);
-    CHECK(ripples==225&&maximumSpan<35.f);
+    CHECK(ripples==150&&maximumSpan<35.f);
     CHECK(error<.001f&&turn<.0001f&&shift<.001f&&settling<.05f&&shapes==taps/6);
     return feet.report("Rear taps");
 }
@@ -142,7 +142,7 @@ static int testTapLastReport(){
     for(int hz:{30,60,120,165,240,540})for(int n=0;n<48;++n)
     for(int dir=0;dir<8;++dir)for(float size:{40.f,84.f,208.f}){
         float yaw=pi*n/24;
-        Pet pet=petOrder[(n+dir)%3];
+        Pet pet=petOrder[(n+dir)%PetCount];
         float dpi=1+((n+dir)%3)*.5f;
         V start{-162,218};
         DesktopTrace d(start,yaw,size,dpi,pet);

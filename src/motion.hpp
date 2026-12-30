@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdint>
 #include "shortcuts.hpp"
+#include "pets.hpp"
 
 namespace ink {
 constexpr float pi=3.14159265358979323846f, tau=pi*2;
@@ -90,49 +91,6 @@ enum Clip : int { Idle,Walk,Run,Sit,Loading,Lie,Sleep,Wake,Left,Right,Both,Dizzy
 constexpr float lengths[ClipCount]={4,.72f,.44f,4,3.2f,2.1f,3.6f,2.8f,.42f,.42f,.52f,3.6f,2.6f,2.8f,1.1f,.64f,2.8f};
 constexpr int frames[ClipCount]={32,16,12,32,32,32,32,42,16,16,20,48,40,24,28,24,24};
 constexpr const wchar_t* clipNames[ClipCount]={L"待机",L"走路",L"奔跑",L"坐下",L"加载",L"趴下",L"睡觉",L"醒来",L"左爪",L"右爪",L"双爪",L"晕倒",L"呼噜",L"伸懒腰",L"叫声",L"翻滚",L"拖拽"};
-// These IDs are persisted. Never reuse ID 8 in an edition without the guest.
-enum Pet : int {
-    Ink=0,Tabby=1,Brown=2,Pug=3,Doxie=4,Golden=5,Hamster=6,Rabbit=7,
-#ifndef INKPAW_ORIGINAL
-    XiaoHei=8,
-#endif
-    PetCount
-};
-constexpr Pet defaultPet=Ink;
-#ifdef INKPAW_ORIGINAL
-constexpr bool originalEdition=true;
-constexpr bool isGuestCat(int){return false;}
-#else
-constexpr bool originalEdition=false;
-constexpr bool isGuestCat(int id){return id==XiaoHei;}
-#endif
-constexpr bool hasPetSounds=!originalEdition;
-constexpr bool isCat(int pet){return pet==Ink||pet==Tabby||isGuestCat(pet);}
-constexpr Pet petOrder[]={
-    Ink,Tabby,
-#ifndef INKPAW_ORIGINAL
-    XiaoHei,
-#endif
-    Brown,Pug,Doxie,Golden,Hamster,Rabbit
-};
-constexpr const wchar_t* petNames[]={
-    L"黑猫",L"橘猫",L"小棕狗",L"巴哥",L"腊肠犬",L"金毛",L"仓鼠",L"灰兔",
-#ifndef INKPAW_ORIGINAL
-    L"罗小黑",
-#endif
-};
-constexpr Pet releasePet(int id){
-    for(Pet pet:petOrder)if(id==pet)return pet;
-    return defaultPet;
-}
-constexpr int catCount(){
-    int count=0;
-    for(Pet pet:petOrder)if(isCat(pet))++count;
-    return count;
-}
-static_assert(std::size(petOrder)==PetCount);
-static_assert(std::size(petNames)==PetCount);
-
 // Blend from the actual point in the previous stroke on a quick double
 // click or when a tap becomes a drag. No queue and no frame-zero reset.
 struct Tap {

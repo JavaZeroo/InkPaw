@@ -91,7 +91,7 @@ struct Daily {
         select(IDC_APPLICATION,0);
         for(auto label:{L"日常",L"精细操作",L"收起宠物"})item(IDC_BEHAVIOR,CB_ADDSTRING,0,LPARAM(label));
         select(IDC_BEHAVIOR,1);
-        for(auto id:petOrder)item(IDC_PET_PICK,CB_ADDSTRING,0,LPARAM(petNames[id]));
+        for(int i=0;i<petCatalog.size();++i)item(IDC_PET_PICK,CB_ADDSTRING,0,LPARAM(petNames[petCatalog[i]]));
         list(config.rules);
         auto state=live?LoginShortcut{}.read():LoginShortcut::Conflict;
         check(IDC_AUTOSTART,state==LoginShortcut::Enabled);enable(IDC_AUTOSTART,state!=LoginShortcut::Conflict);
@@ -101,7 +101,7 @@ struct Daily {
         if(!window)return;
         check(IDC_FULLSCREEN,config.rules.fullScreen);check(IDC_REDUCED,config.reduced);
         check(IDC_CONTRAST,config.contrast);
-        for(int i=0;i<PetCount;++i)if(petOrder[i]==config.pet)select(IDC_PET_PICK,i);
+        for(int i=0;i<petCatalog.size();++i)if(petCatalog[i]==config.pet)select(IDC_PET_PICK,i);
         SetDlgItemTextW(window,IDC_TOGGLE_PAUSE,pause);
     }
     template<typename AppType>
@@ -160,7 +160,7 @@ struct Daily {
         }
         case IDC_PET_PICK:{
             int index=d.choice(IDC_PET_PICK);
-            if(HIWORD(wp)==CBN_SELCHANGE&&index>=0&&index<PetCount)app.doPanel(Panel::Pet1+petOrder[index]);
+            if(HIWORD(wp)==CBN_SELCHANGE&&index>=0&&index<petCatalog.size())app.doPanel(Panel::Pet1+petCatalog[index]);
             break;
         }
         case IDC_TOGGLE_PAUSE:app.togglePause();break;

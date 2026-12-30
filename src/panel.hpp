@@ -1,5 +1,6 @@
 #pragma once
 #include "playground.hpp"
+#include "theme-control.hpp"
 #include <oleacc.h>
 
 namespace ink {
@@ -98,8 +99,8 @@ struct Panel {
               Sounds=110,ShakeIt,VolumeIt,Reset,Pause,Exit,Hide,AvoidText,RollIt,Key1=120,Field=130,Play1=140,KeyFx=159,Shortcut1=160,Speed1=172,Slower=176,Faster,
               FadeText=180,SleepEyes,MarkerEdit,MarkerDone,EditDot,EditPaw,MarkerReset,
               Work1=190,MarkSize1=195,MarkColor1=200,KeyToggle1=210,
-              Guide=220,TryDot,TryPaw,ApplyTrial,RestoreArrow,Privacy,Report,License,Credits,Feedback,Continue,
-              Rules=240,MailTry,MailApply,MailBack,MailOff,MailSit,MailWalk,MailCopy };
+              Guide=220,TryDot,TryPaw,ApplyTrial,RestoreArrow,Privacy,Report,License,Credits,Feedback,Continue,AlternateKey,
+              Rules=240,MailTry,MailApply,MailBack,MailOff,MailSit,MailWalk,MailCopy,ImportTheme,DefaultTheme };
     struct Hit {int id;Box box;std::wstring name;LONG role,state;};
     PanelAccess* reader=nullptr;
     LRESULT accessible(WPARAM token);
@@ -121,6 +122,7 @@ struct Panel {
         return cfg;
     }
     const wchar_t* reason=L"";
+    ThemePreview theme;
     bool mailTry=false,mailCopy=false,autoHidden=false;
     bool systemContrast=false;
     bool presenting=false;
@@ -128,7 +130,7 @@ struct Panel {
     bool keyPage()const{return tab==4;}
     bool keyPreview()const{return keyPage()||(mailTry&&mailCopy);}
     Style displayStyle(const Settings& cfg)const{
-        auto result=cfg.style();
+        auto result=cfg.style(mailTry?theme.colors:cfg.theme);
         if(mailTry){result.mail=true;result.reduced=false;}
         return result;
     }
@@ -143,6 +145,7 @@ struct Panel {
     bool playing=true,bones=false,dirty=true,trackMouse=false;
     double last=0;
     int refresh=60;
+    bool keyConfirmed=false,keyRejected=false;
     bool pointerFailed=false,volumeFailed=false,hotkeyFailed=false,saveFailed=false;
     bool saveReadOnly=false;
     bool isOpen()const{return window&&IsWindowVisible(window)&&!IsIconic(window);}
@@ -335,47 +338,70 @@ struct Panel {
     void appearance(Painter& a,const Settings& config){
         if(mailTry){
             button(a,MailBack,{310,76,92,33},L"‹  外观");
-            a.label(L"原创主题    /    免费试穿",{460,76,273,33},13,quiet,false,2);
+            if(theme.colors.custom||theme.pending)
+                button(a,DefaultTheme,{455,76,133,33},L"恢复内置配色",false,13);
+            button(a,ImportTheme,{600,76,135,33},L"导入配色包…",false,13);
             if(a.high)a.frame({310,128,425,122});
             else a.fill({310,128,425,122},0xfff2d6,16);
-            a.label(L"邮差猫",{329,140,244,34},23,graphite,true);
+            a.label(theme.colors.custom?L"邮差装扮 · 自定义配色":L"邮差装扮",{329,140,287,34},22,graphite,true);
+            float dot=642;
+            for(auto color:{theme.colors.leather,theme.colors.trim,theme.colors.flap}){
+                a.disk(dot,157,10,color);a.ring(dot,157,10,a.high?a.ink:graphite,1);dot+=29;
+            }
             a.label(L"小挎包随步子轻摆，坐下时整理信件。",{330,182,389,26},14,graphite);
-            a.label(L"复制时盖一枚印章，送出小猫的来信。",{330,208,389,26},14,graphite);
+            a.label(L"复制时盖一枚印章，粘贴时送出信件。",{330,208,389,26},14,graphite);
             a.label(L"在左侧预览",{310,263,415,30},14,graphite,true);
             button(a,MailWalk,{310,299,136,35},L"走路",!mailCopy&&clip==Walk);
             button(a,MailSit,{455,299,136,35},L"整理信件",!mailCopy&&clip==Sit);
             button(a,MailCopy,{600,299,135,35},L"复制盖章",mailCopy);
-            a.label(L"黑猫和橘猫共用装扮。切换到其他宠物时自动收起。",{310,348,425,25},13,quiet);
+            a.label(theme.pending?L"配色只在左侧预览。返回外观可放弃更改。":L"所有宠物共用装扮，切换宠物后仍会穿戴。",{310,348,425,25},13,quiet);
             a.label(config.reduced?L"已开启减少动效，桌面只显示静态挎包。":
                 config.reactions()&&config.allows(Shortcut::Copy)?L"试穿期间不会改变桌面，应用后可随时取下。":
                 L"桌面盖章需使用日常模式并开启复制动画。",{310,373,425,24},13,quiet);
             button(a,MailOff,{310,409,130,39},config.mail?L"取下装扮":L"取消试穿");
-            button(a,MailApply,{536,409,199,39},config.mail?L"已应用 · 完成":L"应用到桌面",true);
+            button(a,MailApply,{536,409,199,39},theme.pending?
+                (theme.colors.custom?L"应用并安装配色":L"应用并恢复内置配色"):config.mail?L"已应用 · 完成":L"应用到桌面",true);
             return;
         }
         if(editingMarker){markerPanel(a,config);return;}
-        for(int item=0;item<PetCount;++item){
-            Pet i=petOrder[item];
-            bool cat=isCat(i);
-            constexpr float step=435.f/catCount();
-            Box box=cat?Box{310.f+step*item,78,step-10,79}:Box{310.f+72*(item-catCount()),167,65,79};
+        const int count=petCatalog.size(),columns=(count+1)/2;
+        const float step=435.f/columns;
+        const Pose portrait=sample(Idle,.64f,-.54f);
+        Style style=config.style();
+        for(int item=0;item<count;++item){
+            Pet i=petCatalog[item];
+            int row=item/columns,slots=std::min(columns,count-row*columns);
+            float column=item%columns+.5f*(columns-slots);
+            Box box{310.f+step*column,78.f+89*row,step-10,79};
             int id=Pet1+i;bool on=config.pet==i;
             link(id,box,petNames[i],ROLE_SYSTEM_RADIOBUTTON,on?STATE_SYSTEM_CHECKED:0);
             if(a.high)a.fill(box,a.page,13,a.ink,on?3.f:hover==id?2.f:1.f);
             else a.fill(box,on?0xfff0cf:hover==id?0xf0eee8:0xf6f5f2,13,on?0xf4af2f:0,1.72f);
+            if(thumb.resize(152,140)){
+                style.pet=i;
+                mini.paint(thumb.pixels,152,140,92.f,{76,81},portrait,style);
+                // Use the renderer's bounds for every portrait, including
+                // optional appearances with different ears or proportions.
+                const Rect area=mini.canvas.covered;
+                if(area.r>area.l&&area.b>area.t){
+                    float scale=std::min(55.f/(area.b-area.t),(box.w-14)/(area.r-area.l));
+                    a.picture(thumb,{box.cx()-(area.l+area.r)*.5f*scale,
+                              box.y+29-(area.t+area.b)*.5f*scale,152*scale,140*scale});
+                }
+            }
             if(on){
                 a.disk(box.x+box.w-13,box.y+13,7.6f,0xffc044);
                 a.line(box.x+box.w-16,box.y+13,box.x+box.w-13.5f,box.y+15.1f,graphite,1.4f);
                 a.line(box.x+box.w-13.5f,box.y+15.1f,box.x+box.w-9.68f,box.y+10.8f,graphite,1.4f);
             }
-            if(thumb.resize(140,124)){
-                Pose pose=isGuestCat(i)?sample(Sit,0,0):sample(Idle,.64f,-.54f);
-                mini.paint(thumb.pixels,140,124,cat?78.f:86.f,{70,cat?72.f:61.f},pose,
-                           {i,true,true,irises[config.iris]});
-                float w=cat?70.f:62.f;
-                a.picture(thumb,{box.cx()-w/2,box.y+(cat?-1.f:1.5f),w,w*124/140});
+            float labelSize=13;
+            if(std::wcslen(petNames[i])>5){
+                gd::Font font(&a.family,labelSize,on?gd::FontStyleBold:gd::FontStyleRegular,gd::UnitPixel);
+                gd::RectF bounds{};
+                a.g.MeasureString(petNames[i],-1,&font,gd::PointF{},&bounds);
+                if(bounds.Width>box.w-4)labelSize*=(box.w-4)/bounds.Width;
             }
-            a.label(petNames[i],{box.x,box.y+54,box.w,21},13,graphite,on,1);
+            a.label(petNames[i],{box.x,box.y+54,box.w,21},labelSize,graphite,on,1);
         }
         line(a,262);
         a.label(L"大小",{309,276,73,34},14,graphite);
@@ -404,26 +430,17 @@ struct Panel {
         a.label(L"指针样式  ›",{624,355,111,28},13,hover==MarkerEdit?graphite:0x88580a,true,2);
         toggle(a,Outline,{309,386,184,32},L"白色描边",config.outline);
         toggle(a,Shadow,{544,386,190,32},L"地面投影",config.shadow);
-        if(config.pet==Ink||config.pet==Tabby)
-            button(a,MailTry,{309,424,118,31},config.mail?L"邮差猫 · 已穿戴":L"试穿邮差猫  ›",config.mail,13);
-        if(config.pet==Ink){
-            a.label(L"眼睛颜色",{454,426,81,28},13);
-            for(int i=0;i<int(std::size(irises));i++){
-                float x=551+43.f*i;
-                const wchar_t* colors[]={L"琥珀",L"薄荷绿",L"天蓝",L"粉色",L"米白"};
-                static_assert(std::size(colors)==std::size(irises));
-                link(Eyes1+i,{x-16,423,32,33},std::wstring(L"眼睛颜色 ")+colors[i],ROLE_SYSTEM_RADIOBUTTON,config.iris==i?STATE_SYSTEM_CHECKED:0);
-                if(config.iris==i)a.ring(x,439,13.5f,a.high?a.ink:graphite,1.7f);
-                a.disk(x,439,10,irises[i]);a.ring(x,439,9.75f,tint(irises[i],graphite,.14f));
-                if(hover==Eyes1+i)a.disk(x,439,2.45f,graphite);
-            }
-#ifndef INKPAW_ORIGINAL
-        }else if(config.pet==XiaoHei){
-            a.label(L"眼睛颜色",{309,426,148,28},14);
-            a.label(L"罗小黑使用白眼黑瞳",{460,426,272,28},13,quiet,false,2);
-#endif
-        }else if(config.pet==Tabby)a.label(L"穿上小挎包，试试复制盖章。",{450,422,285,32},13,quiet,false,2);
-        else a.label(L"眼睛颜色随宠物变化，可单独设置黑猫的眼睛。",{309,422,426,32},12,quiet);
+        button(a,MailTry,{309,424,132,31},config.mail?L"邮差装扮 · 已穿戴":L"试穿邮差装扮  ›",config.mail,13);
+        a.label(L"眼睛颜色",{454,426,81,28},13);
+        const wchar_t* colors[]={L"琥珀",L"薄荷绿",L"天蓝",L"粉色",L"米白"};
+        static_assert(std::size(colors)==std::size(irises));
+        for(int i=0;i<int(std::size(irises));i++){
+            float x=551+43.f*i;
+            link(Eyes1+i,{x-16,423,32,33},std::wstring(L"眼睛颜色 ")+colors[i],ROLE_SYSTEM_RADIOBUTTON,config.iris==i?STATE_SYSTEM_CHECKED:0);
+            if(config.iris==i)a.ring(x,439,13.5f,a.high?a.ink:graphite,1.7f);
+            a.disk(x,439,10,irises[i]);a.ring(x,439,9.75f,tint(irises[i],graphite,.14f));
+            if(hover==Eyes1+i)a.disk(x,439,2.45f,graphite);
+        }
     }
     void actions(Painter& a,const Settings& config){
         for(int j=0;j<16;j++){
@@ -535,7 +552,7 @@ struct Panel {
         button(a,Key1+1,{468,384,106,31},keyNames[1],config.hotkey==1,13);
         button(a,Key1+2,{582,384,153,31},keyNames[2],config.hotkey==2,13);
         link(Reset,{306,422,108,33},L"恢复默认设置");a.label(L"恢复默认设置",{308,422,135,32},13,hover==Reset?graphite:0x82612c);
-        if(hotkeyFailed)a.label(L"热键已占用",{433,422,103,32},12,0x995421,false,1);
+        if(hotkeyFailed||keyRejected)a.label(keyRejected&&!hotkeyFailed?L"冲突，已保留原设置":L"热键不可用",{417,422,123,32},12,0x995421,false,1);
         button(a,Rules,{544,421,191,32},L"应用规则与辅助功能  ›",false,13);
     }
     void playgroundBase(Painter& a,const Settings& config,bool paused){
@@ -633,7 +650,7 @@ struct Panel {
     }
     void guide(Painter& a,const Settings& cfg){
         a.label(cfg.pointerMode()?L"认识你的桌面伙伴":L"从系统指针开始",{310,78,333,36},22,graphite,true);
-        a.label(L"1.16.0",{637,82,98,28},13,quiet,false,2);
+        a.label(L"1.17.0",{637,82,98,28},13,quiet,false,2);
         a.label(L"在试玩场试用新指针，选择「应用到桌面」后才会切换。",{311,115,430,26},14,quiet);
         button(a,TryDot,{310,154,133,40},L"试试圆点");
         button(a,TryPaw,{453,154,133,40},L"试试爪印");
@@ -642,8 +659,14 @@ struct Panel {
         else a.fill({310,212,426,103},0xfff5df,13);
         a.label(L"关闭窗口会收起到托盘",{325,219,385,28},15,graphite,true);
         a.label(L"右键托盘图标可暂停、恢复指针或退出。",{325,247,405,24},14,graphite);
-        a.label(hotkeyFailed?L"暂停热键已被占用，请用下方按钮或在偏好里更换。":
-                L"按 Tab 选择，Enter 确认，F1 返回这里。",{325,272,405,26},13,hotkeyFailed?0xab4618:quiet);
+        if(hotkeyFailed){
+            a.label(keyRejected?L"切换失败，请用底栏暂停。":L"暂停热键不可用，可切换。",{325,272,184,32},13,0xab4618);
+            std::wstring choice=std::wstring(L"切换到 ")+keyNames[cfg.hotkey==1?2:1];
+            button(a,AlternateKey,{508,272,212,32},choice.c_str(),false,13);
+        }else if(keyConfirmed&&cfg.hotkey){
+            std::wstring active=std::wstring(L"暂停快捷键已切换为 ")+keyNames[cfg.hotkey];
+            a.label(active.c_str(),{325,272,405,26},13,graphite);
+        }else a.label(L"按 Tab 选择，Enter 确认，F1 返回这里。",{325,272,405,26},13,quiet);
         button(a,Privacy,{310,332,129,34},L"隐私与兼容性",false,13);
         button(a,Report,{451,332,132,34},L"预览诊断报告",false,13);
         button(a,Feedback,{595,332,141,34},L"去 GitHub 反馈",false,13);

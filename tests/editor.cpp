@@ -110,7 +110,7 @@ struct EditorFixture {
                 RECT top{16,10,706,135};
                 InvalidateRect(window,&top,FALSE);refresh=t+.15;
             }
-            App::schedule(app.nextFrame,t,app.activeHz);
+            FrameClock::advance(app.nextFrame,t,app.activeHz);
             timer.restUntil(app.nextFrame);
         }
         app.hideLayers();alternate.close();app.test=true;app.shutdown();

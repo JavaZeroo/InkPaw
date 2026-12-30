@@ -306,14 +306,15 @@ int testPull(){
         }
     }
     float worstSlip=0;
-    for(int pet=0;pet<PetCount;pet++){
+    for(int item=0;item<petCatalog.size();item++){
+        Pet pet=petCatalog[item];
         for(float side:{-1.f,1.f}){
             float x0=0;
             for(int i=0;i<=40;i++){
                 auto p=sample(Drag,0,pi/2);
                 float u=pullContact*i/40;
                 p.pullPhase=fract(u+(side>0?0.f:.5f));
-                Rig r(p,Pet(pet));
+                Rig r(p,pet);
                 for(auto& leg:r.feet)if(!leg.front&&leg.side==side){
                     float x=r.screen(leg.pad).x+56.f*pullStride*u;
                     if(i==0)x0=x;
@@ -546,14 +547,48 @@ int testRestGaze(){
                 samples,cuts,maxRate,interrupted,spread);
     return 0;
 }
+static int testAppearance(){
+    // Verify visible changes on the same pose. In particular a working UI
+    // switch must not silently fall through to a coat's fixed eye color.
+    Artist art;
+    constexpr int w=208,h=208;
+    std::vector<Color> base(w*h),other(w*h);
+    for(int item=0;item<petCatalog.size();++item){
+        Style original{petCatalog[item]};
+        Pose pose=sample(Idle,.64f,0);
+        auto render=[&](Style style,std::vector<Color>& frame){
+            art.paint(frame.data(),w,h,84,{104,104},pose,style);
+        };
+        auto different=[&](Style style){
+            render(style,other);
+            int count=0;
+            for(int i=0;i<w*h;++i)count+=base[i]!=other[i];
+            return count;
+        };
+        render(original,base);
+        Style variant=original;variant.outline=false;REQUIRE(different(variant)>50);
+        variant=original;variant.shadow=false;REQUIRE(different(variant)>50);
+        variant=original;variant.mail=true;REQUIRE(different(variant)>50);
+        variant=original;
+        for(size_t i=0;i<std::size(irises);++i){
+            variant.eyes=irises[i];render(variant,base);
+            for(size_t j=0;j<i;++j){
+                variant.eyes=irises[j];
+                REQUIRE(different(variant)>10);
+            }
+        }
+    }
+    std::printf("PASS: %d pets, outline, shadow, mail and all iris pairs change rendered pixels.\n",petCatalog.size());
+    return 0;
+}
 int testArt(){
     Artist art;
     int w=144,h=156;
     std::vector<Color> pixels(w*h),fresh(w*h);
     int count=0,clipped=0,badAlpha=0,missing=0,changed=0;
-    for(int i=0;i<PetCount;++i)for(int outfit=0;outfit<=int(i==Ink||i==Tabby);++outfit)
+    for(int i=0;i<petCatalog.size();++i)for(bool outfit:{false,true})
     for(int clip=0;clip<ClipCount;++clip){
-        Style costume{Pet(i),true,true};costume.mail=outfit!=0;
+        Style costume{petCatalog[i]};costume.mail=outfit;
         unsigned long long h0=0;
         for(int dir=0;dir<8;dir++)for(int j=0;j<9;j++){
             float u=float(j+.2f)/9;
@@ -586,7 +621,7 @@ int testArt(){
     std::printf("%d poses, %d changed clips, missing=%d, clipped=%d, invalid premultiplied pixels=%d\n",
                 count,changed,missing,clipped,badAlpha);
     REQUIRE(!missing&&!clipped&&!badAlpha);
-    REQUIRE(changed==(PetCount+2)*ClipCount);
+    REQUIRE(changed==2*petCatalog.size()*ClipCount);
     return 0;
 }
 static int testReusedCanvas(){
@@ -605,8 +640,9 @@ static int testReusedCanvas(){
             double t=i/60.;
             if(i==59||i==82)keys.play(Shortcut::Paste,t,-1);
             if(i==113)keys.play(Shortcut::SelectAll,t,-1);
-            Style style{Pet(i%PetCount),i%5!=1,i%3!=2};
-            style.mail=(style.pet==Ink||style.pet==Tabby)&&i%4!=0;
+            Style style{petCatalog[i%petCatalog.size()],i%5!=1,i%3!=2};
+            style.mail=(i/petCatalog.size())%2;
+            style.eyes=irises[i%std::size(irises)];
             Pose p=sample(Clip(i%ClipCount),lengths[i%ClipCount]*fract(i*.179f),i*.37f);
             if(i%4)p.keys=keys.frame(t);
             float px=i%7==1?208.f:i%3==1?42.f:93.f;
@@ -621,7 +657,7 @@ static int testReusedCanvas(){
     return 0;
 }
 int main(){
-    if(testReusedCanvas())return 1;
+    if(testAppearance()||testReusedCanvas())return 1;
     if(testMotion()||testStability()||testSmallTurns()||testGait()||testChase()||testPull()||testCatShapes()||testActionHeading()||testRestGaze()||testShortcuts()||testArt())return 1;
     std::puts("PASS: all motion and renderer checks.");return 0;
 }

@@ -74,7 +74,7 @@ static int testArrivalTap(){
             bool down=d.pose.hit>.60f&&d.pose.reach==1;
             if(down){
                 if(!touching)++hits;
-                V toe=pawOnScreen(Rig(d.pose,XiaoHei),d.center,d.px/56,button-1);
+                V toe=pawOnScreen(Rig(d.pose,Ink),d.center,d.px/56,button-1);
                 miss=std::max(miss,(toe-goal).len());
             }
             touching=down;
@@ -137,7 +137,7 @@ static int testMonitorSeams(){
                     CHECK(std::abs(d.px-lastPx)<.001f);
                     jitter=std::max(jitter,travel);
                 }
-                Rig rig(d.pose,XiaoHei);
+                Rig rig(d.pose,Ink);
                 if(travel*hz>.5f&&d.pose.run<.15f&&d.pose.down<.01f&&d.pose.sit<.01f){
                     CHECK(rig.air<.001f);
                     CHECK(d.app.follow.pursuit.support!=0);

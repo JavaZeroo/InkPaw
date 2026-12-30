@@ -41,6 +41,7 @@ struct Canvas {
     Color* pixel=nullptr;
     float scale=1,edge=2,pad=6;
     Rect dirty{},inked{},touched{},covered{};
+    bool bodyDrawn=false;
     void begin(Color* pixels,int width,int height,float size,V center,bool reuse=false){
         // Clear every texel actually visited by distance calculations, including
         // the fringe outside the visible outline. The transparent border of a
@@ -66,6 +67,7 @@ struct Canvas {
         edge=std::max(1.25f,1.94f*size);
         pad=edge+std::max(2.25f,size*3.35f);
         covered=dirty=inked=touched={w,h,0,0};
+        bodyDrawn=false;
     }
     Rect bound(float x,float y,float dx,float dy)const{
         return {std::max(0,int(x-dx)),std::max(0,int(y-dy)),std::min(w,int(x+dx)+1),std::min(h,int(y+dy)+1)};
@@ -174,16 +176,18 @@ struct Canvas {
     }
     void finish(bool outline,float alpha=1,float contour=0,Color strokeColor=0){
         covered.merge(inked);
+        bool filled=false;
         for(int y=inked.t;y<inked.b;++y)for(int x=inked.l;x<inked.r;++x){
             int i=y*w+x;auto t=map[i];
             if(t.shape>edge+.7f)continue;
             if(contour>0&&t.shape>-.5f-contour&&t.shape<.55f)
                 t.color=tint(t.color,strokeColor,sat(t.shape+.5f+contour));
             // A fully opaque fill will replace both shadow and outline.
-            if(t.shape<-.55f&&alpha>=.998f){pixel[i]=t.color|0xff000000;continue;}
+            if(t.shape<-.55f&&alpha>=.998f){pixel[i]=t.color|0xff000000;filled=true;continue;}
             if(outline)over(pixel[i],0xfffdf6,sat(.59f+(edge-t.shape)*.93f)*.967f*alpha);
             over(pixel[i],t.color,sat(.5f-t.shape*.92f)*alpha);
         }
+        bodyDrawn|=filled;
     }
     void shadow(V p,float rx,float ry,float opacity,float angle=0){
         if(opacity<=.002f||rx<=0||ry<=0)return;

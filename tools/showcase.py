@@ -14,7 +14,7 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--compare", type=Path)
 args = parser.parse_args()
 ffmpeg = os.getenv("FFMPEG", "ffmpeg")
-work = Path("build/showcase-116")
+work = Path("build/showcase-117")
 media = Path("docs/media")
 for p in (work, media):
     p.mkdir(parents=True, exist_ok=True)
@@ -43,6 +43,8 @@ for i, name in enumerate(["mail-carrier", "dragging", "typing", "shortcuts"]):
     encode(current, i, "1088x320" if i == 0 else "384x268", 30, media / (name + ".gif"),
            ["-vf", palette, "-loop", "0"])
 encode(current, 4, "1080x190", 1, media / "pets.png", ["-frames:v", "1", "-vf", "format=rgb24"])
+
+encode(current, 5, "1080x190", 24, media / "postmates.gif", ["-vf", palette, "-loop", "0"])
 
 if args.compare:
     sp.run([sys.executable, "tools/pickup-film.py", args.compare], check=True)

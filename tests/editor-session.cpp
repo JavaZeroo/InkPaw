@@ -65,7 +65,7 @@ int exercise(HWND window,int hz,int &verified,int &edited,int &returns){
     VERIFY(info.edit&&info.hasField()&&info.hasCaret()&&EqualRect(&bounds,&info.field));
     V origin{(bounds.left+bounds.right)*.5f,(bounds.top+bounds.bottom)*.5f};
     App a;a.test=true;
-    a.config.pet=XiaoHei;a.config.sound=a.config.shake=false;
+    a.config.pet=Ink;a.config.sound=a.config.shake=false;
     a.config.size=84;a.config.maxSpeed=quickFollow;a.config.response=2;
     a.monitor.screen=a.monitor.work={0,0,1920,1080};
     a.motion.start(0,origin,-.68f);

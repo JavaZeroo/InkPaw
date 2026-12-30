@@ -364,7 +364,7 @@ struct Follow {
         float half=0,up=0,down=0;
         if(bounds==Enclosed){
             bool cat=isCat(kind);
-            float side=kind==Doxie?47.f:isGuestCat(kind)?45.5f:cat?41.5f:43.f;
+            float side=kind==Doxie?47.f:wideFace(kind)?45.5f:cat?41.5f:43.f;
             half=std::max({side,mix(side,cat?57.f:56.f,pose.run),
                 mix(side,55.f,pose.say),mix(side,54.f,pose.fall)});
             up=cat?std::max({54.f,47.f+8.f*pose.hearts,46.f+18.f*sm(0,.76f,pose.say)})

@@ -10,15 +10,11 @@ using namespace ink;
 #include "input116.hpp"
 #include "reliable116.hpp"
 #include "rules116.hpp"
+#include "desktop117.hpp"
+#include "theme117.hpp"
 
 static_assert(releasePet(-1)==Ink && releasePet(255)==Ink);
-#ifdef INKPAW_ORIGINAL
-static_assert(originalEdition && !hasPetSounds && PetCount==8 && catCount()==2);
-static_assert(releasePet(8)==Ink && !isGuestCat(8) && !isCat(8));
-#else
-static_assert(!originalEdition && hasPetSounds && PetCount==9 && catCount()==3);
-static_assert(releasePet(8)==XiaoHei && isGuestCat(8) && isCat(8));
-#endif
+static_assert(PetCount==8&&releasePet(LocalPet)==Ink);
 
 template<typename T,size_t N>
 static bool contains(const std::vector<unsigned char>& bytes,const T (&token)[N]){
@@ -43,11 +39,8 @@ static int verifyEdition(const wchar_t* path){
     CHECK(std::fread(bytes.data(),1,bytes.size(),input)==bytes.size());
     std::fclose(input);
     CHECK(contains(bytes,L"黑猫") && contains(bytes,"MIT License"));
-    CHECK(contains(bytes,L"罗小黑")==!originalEdition);
-    CHECK(contains(bytes,u8"罗小黑")==!originalEdition);
-    CHECK(contains(bytes,L"xiaohei")==!originalEdition);
-    CHECK(contains(bytes,L"--xiaohei")==!originalEdition);
-    if(originalEdition)CHECK(!contains(bytes,"xiaohei"));
+    CHECK(!petCatalog.extended&&petCatalog.size()==PetCount);
+    CHECK(contains(bytes,L"--plugin"));
     CHECK(contains(bytes,"PlaySoundW")==hasPetSounds);
 
     App app;app.isolated=true;app.config=Settings::firstUse();
@@ -59,7 +52,7 @@ static int verifyEdition(const wchar_t* path){
         seen|=1u<<pet;
     }
     CHECK(seen==(1u<<PetCount)-1);
-    if(originalEdition){
+    {
         auto before=app.config.pet;
         app.doPanel(Panel::Pet1+8);
         CHECK(app.config.pet==before);
@@ -73,6 +66,8 @@ static int verifyEdition(const wchar_t* path){
 int wmain(int argc,wchar_t** argv){
     CHECK(argc==2 || (argc==3 && !std::wcscmp(argv[2],L"--full")));
     CHECK(verifyEdition(argv[1])==0);
+    CHECK(testDesktop117()==0);
+    CHECK(testTheme117()==0);
     CHECK(testSupport115()==0);
     CHECK(testReliable116()==0);
     CHECK(testInput116()==0);

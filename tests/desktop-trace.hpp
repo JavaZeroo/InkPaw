@@ -6,7 +6,7 @@ struct DesktopTrace {
     V at{},center{};
     Pose pose;
     float size=84,px=84;
-    DesktopTrace(V target,float heading,float logical=84,float dpi=1,Pet kind=releasePet(8),int mode=1){
+    DesktopTrace(V target,float heading,float logical=84,float dpi=1,Pet kind=Ink,int mode=1){
         at=target;
         app.test=true;
         app.monitor.dpi=dpi;

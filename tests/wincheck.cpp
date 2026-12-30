@@ -6,7 +6,6 @@ using namespace ink;
 #include "pursuit.hpp"
 #include "gallop.hpp"
 #include "traction.hpp"
-#include "xiaohei.hpp"
 #include "daily.hpp"
 #include "input115.hpp"
 #include "support115.hpp"
@@ -438,7 +437,6 @@ static int systemtest(bool testPointer){
     CHECK(testInterruptedStroke()==0);
     CHECK(testMonitorSeams()==0);
     CHECK(testLiveResize()==0);
-    CHECK(testXiaoHei()==0);
     CHECK(testWheelInterrupts()==0);
     CHECK(testClickRange()==0);
     CHECK(testRearTaps()==0);
@@ -489,8 +487,8 @@ static int systemtest(bool testPointer){
     want.maxSpeed=quickFollow;CHECK(want.save(path));got.load(path);CHECK(got.maxSpeed==quickFollow);
     want.maxSpeed=0;want.hotkey=2;want.mode=3;want.response=0;want.rest=2;CHECK(want.save(path));got.load(path);
     CHECK(got.maxSpeed==quickFollow&&got.hotkey==2&&got.response==0&&got.rest==2&&got.mode==3&&(keyMods(got.hotkey)&MOD_SHIFT));
-    want.pet=XiaoHei;CHECK(want.save(path));got.load(path);
-    CHECK(got.pet==XiaoHei&&got.iris==4&&got.maxSpeed==quickFollow&&got.mode==3&&got.rate==240);
+    want.pet=Tabby;CHECK(want.save(path));got.load(path);
+    CHECK(got.pet==Tabby&&got.iris==4&&got.maxSpeed==quickFollow&&got.mode==3&&got.rate==240);
     CHECK(defaults.save(path));got.load(path);CHECK(got.maxSpeed==autoFollow&&got.hotkey==1&&got.response==1&&got.keyFx&&got.sound&&got.roll&&got.mode==defaults.mode&&got.size==68&&got.rest==12);
     CHECK(!got.precision&&got.fadeText&&got.sleepLook&&!got.disabledKeys&&got.dot.size==1&&got.dot.color==0);
     // Load a pre-1.14 file and tolerate bad, hand-edited style values.
@@ -609,8 +607,8 @@ static int systemtest(bool testPointer){
                     }
                 }
                 app.doPanel(Panel::MarkerDone);
-                app.doPanel(Panel::Pet1+XiaoHei);
-                CHECK(app.config.pet==XiaoHei&&panel.clip==Sit&&panel.angle==0);
+                app.doPanel(Panel::Pet1+Tabby);
+                CHECK(app.config.pet==Tabby&&panel.clip==Walk);
             }
             if(j==1){
                 for(int i=0;i<ClipCount;i++){
@@ -698,7 +696,7 @@ static int systemtest(bool testPointer){
     std::printf("PASS: %d UI hit targets, %d action previews, 5 scaling factors, %lu GDI handles\n",identities,checked,handles);
     app.doPanel(Panel::Rate1+6);CHECK(app.config.rate==240);
     int original=app.config.iris;
-    app.doPanel(Panel::Pet1+XiaoHei);CHECK(app.config.style().pet==XiaoHei);
+    app.doPanel(Panel::Pet1+Tabby);CHECK(app.config.style().pet==Tabby);
     app.doPanel(Panel::Pet1+Ink);CHECK(app.config.iris==original);
     app.doPanel(Panel::Pet1+Rabbit);CHECK(app.config.pet==Rabbit);
     for(int k=0;k<int(std::size(sleeps));++k){

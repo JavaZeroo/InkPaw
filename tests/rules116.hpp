@@ -1,7 +1,78 @@
 #pragma once
 // Synthetic focus events only. Do not inspect other windows or change any
 // real cursor, login shortcut or user preferences.
+static int testRuleFocus117(){
+    RuleBook rules;rules.fullScreen=true;
+    CHECK(rules.set(L"Player.exe",2)&&rules.set(L"Paint.exe",1));
+    WorkPolicy p;
+    // During a window transition the fullscreen bit can alternate. A named
+    // rule still owns the same app throughout the 250 ms focus window.
+    for(int i=0;i<4;++i){
+        CHECK(!p.observe(i/16.,{L"player.exe",bool(i%2)},rules));
+        CHECK(p.mode==-1);
+    }
+    CHECK(p.observe(.25,{L"PLAYER.EXE",false},rules));
+    CHECK(p.mode==2&&p.reason==WorkPolicy::Application);
+    // A brief switch to a different executable really does reset the clock.
+    CHECK(!p.observe(.5,{L"Paint.exe",false},rules));
+    CHECK(!p.observe(.6875,{L"player.exe",true},rules));
+    CHECK(!p.observe(.75,{L"paint.exe",true},rules));
+    CHECK(!p.observe(.9375,{L"paint.exe",false},rules)&&p.mode==2);
+    CHECK(p.observe(1,{L"paint.exe",false},rules)&&p.mode==1);
+    // When fullscreen is the only matching rule it must still be stable.
+    CHECK(!p.observe(2,{L"other.exe",false},rules));
+    CHECK(!p.observe(2.1875,{L"other.exe",true},rules));
+    CHECK(!p.observe(2.25,{L"other.exe",true},rules)&&p.mode==1);
+    CHECK(p.observe(2.4375,{L"other.exe",true},rules));
+    CHECK(p.mode==2&&p.reason==WorkPolicy::Full);
+    return 0;
+}
+static int testRuleEdit117(){
+    App a;a.isolated=true;a.config=Settings::firstUse();
+    auto& rules=a.config.rules;auto& p=a.policy;
+    CHECK(rules.set(L"Player.exe",2));
+    a.ruleChange();
+    auto tick=[&](double t,Foreground fg){
+        bool was=a.suspended();
+        if(p.observe(t,fg,rules))a.applyPolicy(was);
+    };
+    tick(0,{L"Player.exe",true});tick(.25,{L"Player.exe",true});
+    CHECK(a.suspended());
+    a.togglePause();CHECK(!a.suspended()&&p.reason==WorkPolicy::Override);
+    // Editing a different rule, or saving the same behavior, must not
+    // undo "temporarily show" or touch the user's saved default.
+    CHECK(rules.set(L"Paint.exe",1));a.ruleChange();
+    CHECK(!a.suspended()&&p.reason==WorkPolicy::Override);
+    rules.fullScreen=true;a.ruleChange();
+    CHECK(rules.set(L"PLAYER.EXE",2));a.ruleChange();
+    CHECK(!a.suspended()&&p.reason==WorkPolicy::Override);
+    CHECK(rules.set(L"Player.exe",1));a.ruleChange();
+    CHECK(p.reason==WorkPolicy::Application&&a.config.precise()&&!a.config.precision);
+    a.setWorkMode(WorkMode::Daily);
+    rules.items.erase(rules.items.begin());a.ruleChange();
+    CHECK(a.suspended()&&p.reason==WorkPolicy::Full);
+    a.togglePause();CHECK(!a.suspended());
+    rules={};a.ruleChange();
+    CHECK(p.reason==WorkPolicy::Default&&p.temporary==-1&&!a.suspended());
+    // With no per-app rules the watcher knows only a process ID. Adding
+    // the first rule or removing the last one changes name availability.
+    rules.fullScreen=true;a.ruleChange();
+    tick(1,{L"",true,41});tick(1.25,{L"",true,41});
+    CHECK(a.suspended());a.togglePause();
+    CHECK(rules.set(L"Paint.exe",1));a.ruleChange();
+    tick(2,{L"Player.exe",true,41});tick(2.25,{L"Player.exe",true,41});
+    CHECK(!a.suspended()&&p.reason==WorkPolicy::Override);
+    rules.items.clear();a.ruleChange();
+    tick(3,{L"",true,41});tick(3.25,{L"",true,41});
+    CHECK(!a.suspended()&&p.reason==WorkPolicy::Override);
+    tick(4,{L"",true,42});tick(4.25,{L"",true,42});
+    CHECK(a.suspended()&&p.reason==WorkPolicy::Full);
+    CHECK(!a.writePending);
+    return 0;
+}
 static int testRules116(){
+    CHECK(testRuleFocus117()==0);
+    CHECK(testRuleEdit117()==0);
     {
         RuleBook onlyFull;onlyFull.fullScreen=true;
         WorkPolicy p;Foreground a{L"",true,11},b{L"",true,12};
@@ -52,8 +123,15 @@ static int testRules116(){
     a.doPanel(Panel::MailBack);CHECK(!a.panel.mailTry&&!cfg.mail);
     a.doPanel(Panel::MailTry);a.doPanel(Panel::MailApply);
     CHECK(cfg.mail&&cfg.style().mail);
-    a.doPanel(Panel::Pet1+Rabbit);CHECK(cfg.mail&&!cfg.style().mail);
-    a.doPanel(Panel::Pet1+Tabby);CHECK(cfg.style().mail);
+    for(int i=0;i<petCatalog.size();++i){
+        Pet pet=petCatalog[i];
+        a.doPanel(Panel::Pet1+pet);
+        CHECK(cfg.pet==pet&&cfg.mail&&cfg.style().mail);
+        for(int j=0;j<int(std::size(irises));++j){
+            a.doPanel(Panel::Eyes1+j);
+            CHECK(cfg.iris==j&&cfg.style().eyes==irises[j]);
+        }
+    }
     a.doPanel(Panel::MailTry);a.doPanel(Panel::MailOff);CHECK(!cfg.mail&&!a.panel.mailTry);
     cfg.mail=cfg.contrast=cfg.reduced=true;
     CHECK(!cfg.reactions()&&!cfg.playful()&&cfg.pointerMode()==1);
@@ -111,6 +189,6 @@ static int testRules116(){
     SendMessageW(w,WM_COMMAND,IDC_TOGGLE_PAUSE,0);CHECK(a.paused);
     SendMessageW(w,WM_COMMAND,IDOK,0);CHECK(!a.daily.window);
     CHECK(!a.writePending);
-    std::puts("PASS: 250ms focus filter, rule priority, manual override, native controls, trial isolation, reduced motion, 32 Unicode rules and schema 1 migration.");
+    std::puts("PASS: 250ms focus filter, fullscreen changes, rule priority, override across edits, native controls, trial isolation, reduced motion, 32 Unicode rules and schema 1 migration.");
     return 0;
 }

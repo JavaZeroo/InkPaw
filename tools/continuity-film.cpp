@@ -76,7 +76,7 @@ struct Replay {
         app.test=true;
         app.config.size=84;app.config.response=2;app.config.rest=12;
         app.config.sound=app.config.shake=app.config.volume=false;
-        app.config.mode=1;app.config.pet=XiaoHei;app.config.maxSpeed=quickFollow;
+        app.config.mode=1;app.config.pet=Ink;app.config.maxSpeed=quickFollow;
         app.monitor.hz=120;app.monitor.screen=app.monitor.work={-1920,0,2560,1440};
         app.motion.start(0,s.start,s.angle);app.follow.steps.seed=111;
     }
