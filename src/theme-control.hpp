@@ -39,4 +39,29 @@ struct ThemePreview {
         return true;
     }
 };
+// Try-on choices live entirely in the preview. Only the palette and
+// outfit can be committed. Changing the model never writes Settings::pet.
+struct OutfitTrial {
+    ThemePreview palette;
+    int model=-1,reaction=-1;
+    bool active()const{return model>=0;}
+    void start(const Settings& cfg){
+        palette.begin(cfg.theme);model=cfg.pet;reaction=-1;
+    }
+    void cancel(){*this={};}
+    int index()const{
+        for(int i=0;i<petCatalog.size();++i)if(petCatalog[i]==model)return i;
+        return 0;
+    }
+    void cycle(int direction){
+        if(active())model=petCatalog[(index()+direction+petCatalog.size())%petCatalog.size()];
+    }
+    Style style(const Settings& cfg)const{
+        if(!active())return cfg.style();
+        auto result=cfg.style(palette.colors);
+        result.pet=petCatalog.resolve(model);
+        result.mail=true;result.reduced=false;
+        return result;
+    }
+};
 } // namespace ink

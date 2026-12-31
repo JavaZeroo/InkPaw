@@ -119,8 +119,8 @@ static int testRules116(){
     a.setWorkMode(WorkMode::Daily);CHECK(!cfg.precision);
     a.doPanel(Panel::Tab1);a.doPanel(Panel::MailTry);
     CHECK(!cfg.mail&&a.panel.displayStyle(cfg).mail);
-    a.doPanel(Panel::MailCopy);CHECK(a.panel.keyPreview()&&a.panel.selectedKey==0);
-    a.doPanel(Panel::MailBack);CHECK(!a.panel.mailTry&&!cfg.mail);
+    a.doPanel(Panel::MailCopy);CHECK(a.panel.keyPreview()&&a.panel.previewKey()==0);
+    a.doPanel(Panel::MailBack);CHECK(!a.panel.outfit.active()&&!cfg.mail);
     a.doPanel(Panel::MailTry);a.doPanel(Panel::MailApply);
     CHECK(cfg.mail&&cfg.style().mail);
     for(int i=0;i<petCatalog.size();++i){
@@ -132,7 +132,7 @@ static int testRules116(){
             CHECK(cfg.iris==j&&cfg.style().eyes==irises[j]);
         }
     }
-    a.doPanel(Panel::MailTry);a.doPanel(Panel::MailOff);CHECK(!cfg.mail&&!a.panel.mailTry);
+    a.doPanel(Panel::MailTry);a.doPanel(Panel::MailOff);CHECK(!cfg.mail&&!a.panel.outfit.active());
     cfg.mail=cfg.contrast=cfg.reduced=true;
     CHECK(!cfg.reactions()&&!cfg.playful()&&cfg.pointerMode()==1);
     a.wheel(1,120,{0,0});CHECK(a.motion.rolled<0);

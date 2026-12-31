@@ -3,6 +3,25 @@
 // history are stored. The policy is also used by synthetic foreground traces.
 namespace ink {
 enum class WorkMode { Daily, Precision, Present };
+constexpr const wchar_t* workNames[]={L"日常",L"精细操作",L"演示"};
+// The only program name surfaced in the UI is an explicitly matched
+// executable. Never show foreground names for generic full-screen rules.
+struct RuleHint {
+    std::wstring summary,detail,action;
+    bool visible()const{return !action.empty();}
+    static std::wstring shorten(std::wstring name,size_t limit){
+        if(!limit)return {};
+        if(name.size()<=limit)return name;
+        size_t keep=limit-1;
+        if(keep&&IS_HIGH_SURROGATE(name[keep-1]))--keep;
+        name.resize(keep);return name+L"…";
+    }
+    static std::wstring menuText(const std::wstring& text){
+        std::wstring escaped;
+        for(wchar_t c:text){if(c==L'&')escaped+=c;escaped+=c;}
+        return escaped;
+    }
+};
 struct RuleBook {
     struct Item { std::wstring name; WorkMode mode; };
     static constexpr size_t capacity=32;
@@ -120,12 +139,31 @@ struct WorkPolicy {
             candidate=next;pending=proposed;since=t;waiting=true;return false;
         }
         if(t-since<.25)return false;
+        // Two named rules can have the same mode. Refresh the displayed
+        // source after the focus filter accepts the second application.
+        bool newLabel=proposed.reason==Application&&!current.sameApp(next);
         current=next;waiting=false;temporary=-1;
-        return evaluate(rules);
+        return evaluate(rules)||newLabel;
     }
-    const wchar_t* explanation()const{
-        return reason==Override?L"临时选择，切换应用后恢复":reason==Application?L"应用规则":
-               reason==Full?L"全屏自动收起":L"默认偏好";
+    // Offer a visible change even if the matched rule is identical to
+    // the saved default. A hidden pet always returns to that default.
+    int temporaryMode(bool precision)const{
+        return active.mode==int(precision)?int(!precision):int(precision);
+    }
+    RuleHint hint(bool precision)const{
+        if(active.mode<0)return {};
+        const bool manual=reason==Override;
+        const bool named=active.reason==Application;
+        const std::wstring label=named?current.name:L"全屏";
+        std::wstring shortName=label;
+        if(named&&shortName.size()>4)shortName.resize(shortName.size()-4);
+        RuleHint result;
+        result.summary=std::wstring(manual?L"临时 · ":L"规则 · ")+RuleHint::shorten(shortName,9);
+        result.detail=std::wstring(manual?L"临时选择 · ":L"自动 · ")+RuleHint::shorten(label,26)+
+                      L" · 默认"+workNames[int(precision)];
+        const wchar_t* target=active.mode==2?L"收起宠物":workNames[active.mode];
+        result.action=manual?std::wstring(L"恢复")+target:std::wstring(L"临时用")+workNames[temporaryMode(precision)];
+        return result;
     }
 };
 inline std::wstring processName(DWORD pid){

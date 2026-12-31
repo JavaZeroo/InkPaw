@@ -2,15 +2,31 @@
 
 A tiny desktop pet that follows your cursor, pats the spot you click and steps aside when you type.
 
-[**Download InkPaw.exe · v1.18.0**](https://github.com/JavaZeroo/InkPaw/releases/download/v1.18.0/InkPaw.exe) · [v1.18.0 release notes](https://github.com/JavaZeroo/InkPaw/releases/tag/v1.18.0) · [简体中文](README.md)
+[**Download InkPaw.exe · v1.19.0**](https://github.com/JavaZeroo/InkPaw/releases/download/v1.19.0/InkPaw.exe) · [v1.19.0 release notes](https://github.com/JavaZeroo/InkPaw/releases/tag/v1.19.0) · [简体中文](README.md)
 
-![In v1.18.0, the cat with a sea blue satchel walks, drags the pointer, taps a click, then stamps and delivers a letter on copy and paste](docs/media/mail-carrier.gif)
+![In v1.19.0, the cat with a sea blue satchel walks, drags the pointer, taps a click, then stamps and delivers a letter on copy and paste](docs/media/mail-carrier.gif)
 
 **Windows 10 and 11 · x64 · Simplified Chinese interface**
 
 InkPaw runs offline as a single Windows executable.
 
-## Typing and display changes in 1.18
+## Try on the satchel in 1.19
+
+Open **外观 → 试穿邮差装扮**. Press <kbd>←</kbd> or <kbd>→</kbd> to see the same colors and animation on another pet. Preview the stamp and delivery, then apply the outfit or press <kbd>Esc</kbd> to discard it. Your desktop pet stays selected.
+
+<p align="center">
+  <img src="docs/media/try-on.gif" width="764" alt="All eight pets wearing a sea blue satchel in the native settings preview, walking, sorting mail, stamping and delivering a letter" />
+</p>
+
+- **See the active app rule.** Check the bottom left of settings or the tray menu. Temporarily change modes and switch back with the same button.
+- **Pause when the display turns off.** Windows session notifications stop the pet and the settings preview. Waking the display preserves a manual pause. If you were holding a mouse button, InkPaw waits for its release before animating another press on that button.
+
+[1.19 validation notes](docs/validation-1.19.md) · [Release notes](docs/releases/v1.19.0.md)
+
+<details>
+<summary>Earlier updates to typing, monitor changes and pointer recovery</summary>
+
+### Typing and display changes in 1.18
 
 Near the bottom of the screen, InkPaw leaves room above a compact text field for input method candidates. Choosing a word keeps the pet out of the way. Clicking a nearby button can still trigger a paw tap. The layout uses geometry only.
 
@@ -18,11 +34,13 @@ When you disconnect a monitor, the pet smoothly adjusts to the remaining display
 
 ![A cat steps aside for two selections in a simulated Chinese candidate panel](docs/media/typing.gif)
 
-## Pointer recovery in 1.17.1
+### Pointer recovery in 1.17.1
 
 When you pause InkPaw or exit a custom cursor mode, InkPaw checks whether Windows accepted the restore request and retries on failure. If a warning remains, choose **恢复系统指针** from the tray menu or press **F1** in Settings and select the same button.
 
 The gait and tap positions are unchanged. [New replay checks](docs/validation-1.17.1.md) measure paw movement throughout each ground contact. Across 1,944 chases and drags, one-pixel jitter after a sudden stop caused no unintended turns.
+
+</details>
 
 ## Eight pets, one set of controls
 
@@ -41,10 +59,10 @@ Double-click `InkPaw.exe`. On first launch, the black cat follows the standard W
 
 Closing settings leaves InkPaw in the system tray. Press <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>P</kbd> to pause or resume. Right-click the tray icon to restore the Windows pointer (**恢复系统指针**) or quit (**退出墨爪**).
 
-**Verify your download.** The EXE has no Windows publisher signature. You can [verify its build provenance](docs/signing.md) with GitHub CLI. In PowerShell, run `Get-FileHash .\InkPaw.exe -Algorithm SHA256` and compare the result with the SHA-256 for [v1.18.0](https://github.com/JavaZeroo/InkPaw/releases/tag/v1.18.0) below.
+**Verify your download.** The EXE has no Windows publisher signature. You can [verify its build provenance](docs/signing.md) with GitHub CLI. In PowerShell, run `Get-FileHash .\InkPaw.exe -Algorithm SHA256` and compare the result with the SHA-256 for [v1.19.0](https://github.com/JavaZeroo/InkPaw/releases/tag/v1.19.0) below.
 
 ```text
-598bb393763f1bcac7b27f1dfc2279dc55a24be025cf7edaf2ee02ec40773666
+ea47d16816e3b6d545540babb4f1c0d1e53d3244869d6e507b8e53636c3525ef
 ```
 
 ## Foot placement in 1.17.0
@@ -83,7 +101,7 @@ Across 34,081 drag replays in v1.16.0, no planted paw moved more than 0.0025 phy
 
 Open **偏好设置 → 应用规则与辅助功能** (Preferences → App rules and accessibility). Choose an open app or browse for its EXE. Try **精细操作** for a drawing app to keep the Windows pointer and mute pet sounds, or **收起宠物** to hide the pet in a video player. Select **添加或更新** to save.
 
-InkPaw switches modes after the app stays in the foreground for about a quarter of a second. Apps with the same executable filename share a rule.
+InkPaw switches modes after the app stays in the foreground for about a quarter of a second. Apps with the same executable filename share a rule. A temporary override ends when another app takes focus and passes the same delay.
 
 Use <kbd>Tab</kbd> and <kbd>Enter</kbd> to navigate settings. High contrast and reduced motion are available here too. Reduced motion keeps walking and paw taps. Launch at sign-in is off by default. If you enable it, turn it off before moving or deleting the executable.
 

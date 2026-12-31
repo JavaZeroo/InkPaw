@@ -29,7 +29,27 @@ static int layout(int& views,int& hits){
             for(int c=0;c<int(std::size(irises));++c)CHECK(p.findHit(Panel::Eyes1+c));
             ++views;
         }
+        p.outfit.start(cfg);
+        p.rule={L"规则 · Paint",L"自动 · Paint.exe · 默认日常",L"临时用日常"};
+        for(int i=0;i<petCatalog.size();++i){
+            p.outfit.model=petCatalog[i];
+            p.outfit.reaction=i%2;
+            p.background(cfg,false);
+            for(int id:{Panel::MailPrev,Panel::MailNext,Panel::MailWalk,Panel::MailSit,
+                        Panel::MailCopy,Panel::MailPaste,Panel::ToggleRule,Panel::MailApply,Panel::MailBack}){
+                auto h=p.findHit(id);CHECK(h&&h->role==ROLE_SYSTEM_PUSHBUTTON);
+                CHECK(p.at({h->box.cx(),h->box.cy()})==id);
+                if(id==Panel::MailPrev||id==Panel::MailNext)
+                    CHECK(h->name.find(petNames[p.outfit.model])!=std::wstring::npos);
+                if(id==Panel::ToggleRule)CHECK(h->name.find(L"Paint.exe")!=std::wstring::npos);
+                ++hits;
+            }
+            CHECK(p.findHit(p.outfit.reaction?Panel::MailPaste:Panel::MailCopy)->state&STATE_SYSTEM_PRESSED);
+            ++views;
+        }
+        p.outfit.cancel();
         p.tab=5;p.hotkeyFailed=true;p.background(cfg,false);
+        CHECK(!p.findHit(Panel::ToggleRule));
         CHECK(p.findHit(Panel::AlternateKey)&&p.findHit(Panel::Pause));
     }
     return 0;

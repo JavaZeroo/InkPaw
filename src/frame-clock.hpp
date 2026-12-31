@@ -10,8 +10,12 @@ struct FrameClock {
         if(deadline<=0||deadline<t-period*1.45)deadline=t+period;
         else {deadline+=period;if(deadline<t+.00004)deadline+=period;}
     }
-    double wake;
-    explicit FrameClock(double t):wake(t+1){}
-    void include(bool active,double due){if(active)wake=std::min(wake,due);}
+    // An empty schedule sleeps on messages alone. A pending settings
+    // write is still a real deadline, even while the display is off.
+    double wake=0;
+    bool scheduled=false;
+    void include(bool active,double due){
+        if(active&&(!scheduled||due<wake)){wake=due;scheduled=true;}
+    }
 };
 } // namespace ink

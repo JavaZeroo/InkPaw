@@ -53,13 +53,20 @@ struct App {
     bool running=true,paused=false,presenting=false,showingMenu=false,raw=false,notified=false;
     SessionEvents sessions;
     FrameStats stats;
-    enum SystemHold { Locked=1, Sleeping=2, Ending=4, Disconnected=8 };
+    enum SystemHold { Locked=1, Sleeping=2, Ending=4, Disconnected=8, DisplayOff=16 };
     unsigned blocked=0;
     bool suspended()const{return paused||presenting||blocked||config.ruleMode==2;}
     void systemPause(unsigned reason,bool on){
+        if(bool(blocked&reason)==on)return;
         bool was=suspended();
+        policy.waiting=false;
         if(on)blocked|=reason;
-        else {blocked&=~reason;redisplay=true;}
+        else blocked&=~reason;
+        if(!blocked){
+            redisplay=true;uiDue=0;
+            panel.last=panel.game.last=now();
+            watch.next=0;
+        }
         updatePause(was);
     }
     WorkMode workMode()const{
@@ -98,7 +105,7 @@ struct App {
     }
     int activeHz=60;
     FrameStats::State frameState=FrameStats::Active;
-    int editingButtons=0;
+    int editingButtons=0,resumeHeld=0;
     HCURSOR arrow=LoadCursorW(nullptr,IDC_ARROW),hand=LoadCursorW(nullptr,IDC_HAND);
     HCURSOR cross=LoadCursorW(nullptr,IDC_CROSS);
     HCURSOR wait=LoadCursorW(nullptr,IDC_WAIT),busy=LoadCursorW(nullptr,IDC_APPSTARTING);
@@ -142,8 +149,7 @@ struct App {
             tray.cbSize=sizeof(tray);tray.hWnd=ctrl;tray.uID=1;tray.uCallbackMessage=WM_TRAY;
             tray.hIcon=appIcon(GetSystemMetrics(SM_CXSMICON));
             notify(true);bindKey();
-            RAWINPUTDEVICE device{1,2,RIDEV_INPUTSINK,ctrl};
-            raw=RegisterRawInputDevices(&device,1,sizeof(device))!=FALSE;
+            syncMouse(!suspended());
             if constexpr(hasPetSounds)audio.init();
             loud=new Loudness;
         }else{
@@ -157,9 +163,11 @@ struct App {
     void notify(bool add){
         if(test||isolated)return;
         tray.uFlags=NIF_MESSAGE|NIF_ICON|NIF_TIP|NIF_SHOWTIP;
-        swprintf(tray.szTip,std::size(tray.szTip),L"墨爪 InkPaw · %ls · %ls · %ls%ls%ls\n单击设置，右键切换模式",
-             workNames[int(workMode())],reason(),suspended()?L"已暂停":petNames[config.pet],
-             pauseKey.key?L" · ":L"",pauseKey.key?keyNames[pauseKey.key]:L"");
+        std::wstring tip=std::wstring(L"墨爪 InkPaw · ")+workNames[int(workMode())]+L" · "+reason()+
+                         L" · "+(suspended()?L"已暂停":petNames[config.pet]);
+        if(pauseKey.key)tip+=std::wstring(L" · ")+keyNames[pauseKey.key];
+        tip+=L"\n单击设置，右键切换模式";
+        wcscpy(tray.szTip,RuleHint::shorten(tip,std::size(tray.szTip)-1).c_str());
         if(add){
             notified=Shell_NotifyIconW(NIM_ADD,&tray)!=FALSE;
             if(notified){
@@ -207,7 +215,7 @@ struct App {
         writing.probe.close();
         if(pauseKey.key)pauseKey.bind(ctrl,0);
         if(notified){Shell_NotifyIconW(NIM_DELETE,&tray);notified=false;}
-        if(raw){RAWINPUTDEVICE device{1,2,RIDEV_REMOVE,nullptr};RegisterRawInputDevices(&device,1,sizeof(device));raw=false;}
+        syncMouse(false);
         if(loud){loud->disconnect();loud->Release();loud=nullptr;}
         if(!test&&!isolated){
             audio.stop();
@@ -238,22 +246,45 @@ struct App {
         panel.redraw();uiDue=0;nextFrame=0;
     }
     void hidePanel(){
+        panel.endTryOn(config.reduced);
         if(!notified&&!isolated){notify(true);if(!notified){showPanel();return;}}
         if(isolated){running=false;return;}
         ShowWindow(panel.window,SW_HIDE);panel.hover=0;panel.down=0;
         motion.resume(now(),vec(mousePoint()));follow.reset();nextFrame=0;
     }
+    ULONGLONG rawSince=0;
+    void syncMouse(bool enable){
+        if(enable&&!ctrl)return;
+        if(enable)rawSince=GetTickCount64();
+        if(enable==raw)return;
+        RAWINPUTDEVICE device{1,2,enable?DWORD(RIDEV_INPUTSINK):DWORD(RIDEV_REMOVE),enable?ctrl:nullptr};
+        // If a subscription cannot be restored, pollButtons still runs.
+        if(RegisterRawInputDevices(&device,1,sizeof(device)))raw=enable;
+    }
+    static int physicalButtons(){
+        return (GetAsyncKeyState(VK_LBUTTON)<0?1:0)|(GetAsyncKeyState(VK_RBUTTON)<0?2:0)|
+               (GetAsyncKeyState(VK_MBUTTON)<0?4:0);
+    }
+    void resumeFollowing(double t,V at,int held){
+        // A drag started before wake belongs to the previous interaction.
+        // Wait for its release, but accept a fresh press on another button.
+        resumeHeld=held;retryPressDpi=false;input={};
+        returnAt=t;motion.resume(t,at);follow.reset();
+    }
     void updatePause(bool before){
         if(suspended()!=before){
             if(suspended()){
+                syncMouse(false);
                 hideLayers();if(guard.data)guard.close();
                 shortcutKeys={};keys={};
                 if(!isolated&&!test)audio.stop();
                 if(loud)loud->disconnect();
             }else{
-                returnAt=now();motion.resume(returnAt,vec(mousePoint()));follow.reset();
+                resumeFollowing(now(),vec(mousePoint()),test||isolated?0:physicalButtons());
+                syncMouse(!test&&!isolated);
             }
-            checkAudio=nextKeys=0;
+            checkAudio=nextKeys=watch.next=0;
+            policy.waiting=false;
         }
         syncPointerStatus();
         notify(false);panel.redraw();nextFrame=0;
@@ -262,7 +293,8 @@ struct App {
         return presenting?L"结束演示":paused?L"继续跟随":config.ruleMode==2?L"临时显示":L"暂停跟随";
     }
     const wchar_t* reason()const{
-        return paused?L"手动暂停":presenting?L"手动演示":policy.explanation();
+        return paused?L"手动暂停":presenting?L"手动演示":
+               panel.rule.visible()?panel.rule.detail.c_str():L"默认偏好";
     }
     void updateContrast(){
         HIGHCONTRASTW contrast{sizeof(contrast)};
@@ -274,8 +306,14 @@ struct App {
         config.ruleMode=policy.mode;
         panel.autoHidden=!presenting&&!paused&&config.ruleMode==2;
         panel.presenting=presenting||panel.autoHidden;
-        panel.reason=policy.reason==WorkPolicy::Default?L"":policy.explanation();
+        panel.rule=presenting||paused?RuleHint{}:policy.hint(config.precision);
         checkAudio=0;changed(false);updatePause(was);
+    }
+    void toggleRule(){
+        if(!panel.rule.visible()||policy.active.mode<0||presenting||paused)return;
+        bool was=suspended();
+        policy.temporary=policy.temporary>=0?-1:policy.temporaryMode(config.precision);
+        policy.evaluate(config.rules);applyPolicy(was);
     }
     void ruleChange(){
         bool was=suspended();
@@ -342,11 +380,10 @@ struct App {
         CheckMenuRadioItem(work,10,12,10+int(workMode()),MF_BYCOMMAND);
         std::wstring label=std::wstring(L"工作模式　")+workNames[int(workMode())];
         AppendMenuW(menu,MF_POPUP,(UINT_PTR)work,label.c_str());
-        std::wstring why=std::wstring(L"当前状态　")+reason();
+        std::wstring why=RuleHint::menuText(std::wstring(L"当前状态　")+reason());
         AppendMenuW(menu,MF_STRING|MF_GRAYED,0,why.c_str());
         AppendMenuW(menu,MF_STRING,7,L"应用规则与辅助功能…");
-        if(policy.mode>=0&&!presenting)AppendMenuW(menu,MF_STRING,8,
-            policy.temporary>=0?L"恢复应用规则":L"临时使用默认偏好");
+        if(panel.rule.visible())AppendMenuW(menu,MF_STRING,8,panel.rule.action.c_str());
         for(int item=0;item<petCatalog.size();++item){
             Pet i=petCatalog[item];
             AppendMenuW(pets,MF_STRING|checked(i==config.pet),20+i,petNames[i]);
@@ -375,11 +412,7 @@ struct App {
         else if(cmd==5)doPanel(Panel::RestoreArrow);
         else if(cmd==6){doPanel(Panel::Guide);showPanel();}
         else if(cmd==7)showDaily();
-        else if(cmd==8){
-            bool was=suspended();
-            policy.temporary=policy.temporary>=0?-1:int(config.precision);
-            policy.evaluate(config.rules);applyPolicy(was);
-        }
+        else if(cmd==8)toggleRule();
         else if(cmd>=10&&cmd<=12)setWorkMode(WorkMode(cmd-10));
         else if(cmd>=20&&cmd<20+petCatalog.size())doPanel(Panel::Pet1+cmd-20);
         else if(cmd>=40&&cmd<40+int(std::size(rates))){config.rate=rates[cmd-40];changed();}
@@ -394,7 +427,7 @@ struct App {
         bool pref=false;
         if(id==P::Continue)id=P::Tab1;
         if(id==P::Guide||(id>=P::Tab1&&id<=P::Tab5)){
-            panel.trial=0;panel.mailTry=panel.mailCopy=false;
+            panel.trial=0;panel.endTryOn(config.reduced);
             panel.tab=id==P::Guide?5:id-P::Tab1;panel.editingMarker=0;
             panel.focus=id==P::Guide?P::Continue:(panel.focus==id?id:0);
             panel.last=now();
@@ -424,7 +457,8 @@ struct App {
             // Keep the current animation and any unapplied palette intact.
             if(config.pet!=LocalPet)config.lastBuiltin=releasePet(config.pet);
             config.pet=id-P::Pet1;pref=config.pet!=LocalPet;
-            if(!panel.mailTry)panel.startClip(Walk);
+            if(panel.outfit.active())panel.outfit.model=config.pet;
+            else panel.startClip(Walk);
             if(config.reduced)panel.playing=false;
             if(!pref)changed(false);
         }
@@ -452,27 +486,27 @@ struct App {
             case P::Slower:case P::Faster:config.adjustSpeed(id==P::Slower?-1:1);pref=true;break;
             case P::Pause:togglePause();break;
             case P::Rules:showDaily();break;
+            case P::ToggleRule:toggleRule();break;
             case P::MailTry:
                 if(panel.tab!=0)return;
-                panel.theme.begin(config.theme);
-                panel.mailTry=true;panel.mailCopy=false;panel.angle=-1.14f;
+                panel.outfit.start(config);panel.angle=-1.14f;
                 panel.startClip(Walk);panel.focus=P::MailWalk;
                 if(config.reduced)panel.playing=false;
                 break;
             case P::ImportTheme:
-                if(!panel.mailTry||isolated||test)return;
+                if(!panel.outfit.active()||isolated||test)return;
                 hideLayers();editing=true;
-                panel.theme.browse(panel.window);
+                panel.outfit.palette.browse(panel.window);
                 editing=false;motion.resume(now(),vec(mousePoint()));nextFrame=0;
                 break;
             case P::DefaultTheme:
-                if(panel.mailTry)panel.theme.choose({});
+                if(panel.outfit.active())panel.outfit.palette.choose({});
                 break;
             case P::MailApply:case P::MailOff:case P::MailBack:
-                if(!panel.mailTry)return;
-                if(id==P::MailApply&&panel.theme.pending){
+                if(!panel.outfit.active())return;
+                if(id==P::MailApply&&panel.outfit.palette.pending){
                     if(isolated||test)return;
-                    if(panel.saveReadOnly||!panel.theme.apply(config.theme,ThemePreview::path(true))){
+                    if(panel.saveReadOnly||!panel.outfit.palette.apply(config.theme,ThemePreview::path(true))){
                         MessageBoxW(panel.window,L"保存配色失败。请检查设置目录权限后重试，原配色已保留。",APP_NAME,MB_ICONWARNING);
                         return;
                     }
@@ -481,15 +515,21 @@ struct App {
                 if(id!=P::MailBack&&config.mail!=(id==P::MailApply)){
                     config.mail=id==P::MailApply;pref=true;
                 }
-                panel.mailTry=panel.mailCopy=false;
-                panel.focus=P::MailTry;panel.startClip(Walk);
-                if(config.reduced)panel.playing=false;
+                panel.endTryOn(config.reduced);
                 break;
-            case P::MailWalk:case P::MailSit:case P::MailCopy:
-                if(!panel.mailTry)return;
-                panel.mailCopy=id==P::MailCopy;
-                if(panel.mailCopy)panel.startKey(0);
-                else panel.startClip(id==P::MailWalk?Walk:Sit);
+            case P::MailPrev:case P::MailNext:
+                if(!panel.outfit.active())return;
+                panel.outfit.cycle(id==P::MailPrev?-1:1);
+                panel.focus=id;
+                break;
+            case P::MailWalk:case P::MailSit:case P::MailCopy:case P::MailPaste:
+                if(!panel.outfit.active())return;
+                static_assert(shortcuts[0].action==Shortcut::Copy&&shortcuts[1].action==Shortcut::Paste);
+                panel.outfit.reaction=id==P::MailCopy?0:id==P::MailPaste?1:-1;
+                if(panel.outfit.reaction>=0){
+                    panel.keySeconds=0;panel.last=now();panel.playing=true;
+                }else panel.startClip(id==P::MailWalk?Walk:Sit);
+                if(config.reduced)panel.playing=false;
                 break;
             case P::TryDot:case P::TryPaw:
                 doPanel(P::Tab4);panel.trial=id==P::TryDot?1:2;
@@ -665,7 +705,7 @@ struct App {
             if(wp==VK_ESCAPE){
                 if(panel.tab==3&&panel.game.popup){panel.game.popup=false;panel.redraw();}
                 else if(panel.trial)doPanel(Panel::Guide);
-                else if(panel.mailTry)doPanel(Panel::MailBack);
+                else if(panel.outfit.active())doPanel(Panel::MailBack);
                 else if(panel.editingMarker)doPanel(Panel::MarkerDone);
                 else hidePanel();
                 return 0;
@@ -681,7 +721,10 @@ struct App {
             }
             if(wp==VK_LEFT||wp==VK_RIGHT){
                 int dir=wp==VK_LEFT?-1:1;
-                if(panel.focus==Panel::Size){
+                if(panel.outfit.active()&&panel.focus!=Panel::Timeline&&
+                   panel.focus!=Panel::Prev&&panel.focus!=Panel::Next&&panel.focus!=Panel::Play){
+                    if(!(lp&(LPARAM(1)<<30)))doPanel(dir<0?Panel::MailPrev:Panel::MailNext);
+                }else if(panel.focus==Panel::Size){
                     int i=int(std::find(std::begin(sizes),std::end(sizes),config.size)-sizes);
                     config.size=sizes[std::clamp(i+dir,0,7)];changed();
                 }else doPanel(dir<0?Panel::Prev:Panel::Next);
@@ -723,6 +766,10 @@ struct App {
     // that starts inside the editor keeps its ownership until button-up,
     // including an excursion just outside the field during auto-scroll.
     void mouseButton(double t,int bit,bool pressed,V at,bool expired=false){
+        if(resumeHeld&bit){
+            if(!pressed)resumeHeld&=~bit;
+            return;
+        }
         if(bool((motion.buttons|editingButtons)&bit)==pressed)return;
         bool click=bit==1&&!pressed&&!expired;
         bool inside=busyEditing(at);
@@ -748,8 +795,17 @@ struct App {
         motion.allowRoll=config.roll&&config.playful();
         PointerInput{t,at}.wheel(motion,delta,inside);
     }
+    bool beforeResume(ULONGLONG tick,DWORD stamp)const{
+        LONG delay=LONG(DWORD(tick)-stamp);
+        return delay>0&&ULONGLONG(delay)>tick-rawSince;
+    }
     void rawInput(HRAWINPUT h){
-        if(suspended()||showingMenu||editing)return;
+        if(!raw||suspended()||showingMenu||editing)return;
+        const MSG* msg=dispatchedInput;
+        if(msg&&HRAWINPUT(msg->lParam)!=h)msg=nullptr;
+        // RIDEV_REMOVE does not retract reports already in the queue.
+        ULONGLONG tick=GetTickCount64();
+        if(msg&&beforeResume(tick,msg->time))return;
         RAWINPUT input{};
         UINT bytes=sizeof(input);
         auto n=GetRawInputData(h,RID_INPUT,&input,&bytes,sizeof(RAWINPUTHEADER));
@@ -763,12 +819,9 @@ struct App {
         // MSG.pt and MSG.time describe this specific queued edge. Using
         // the live cursor for every message loses a short drag or merges
         // both presses of a double click after a stalled frame.
-        const MSG* msg=dispatchedInput;
-        if(msg&&HRAWINPUT(msg->lParam)!=h)msg=nullptr;
         POINT pt=msg?msg->pt:mousePoint();
         if(inPanel(pt)||(panel.isOpen()&&GetCapture()==panel.window))return;
-        DWORD tick=GetTickCount();
-        mousePacket(t,tick,msg?msg->time:tick,pt,f,static_cast<SHORT>(m.usButtonData));
+        mousePacket(t,DWORD(tick),msg?msg->time:DWORD(tick),pt,f,static_cast<SHORT>(m.usButtonData));
     }
     void mousePacket(double arrival,DWORD tick,DWORD stamp,POINT pt,WORD f,SHORT delta){
         input.dispatch(arrival,motion.t0,tick,stamp,vec(pt),f,delta,
@@ -781,7 +834,7 @@ struct App {
     }
     template<class HasPending>
     void pollButtons(double t,V at,int observed,HasPending hasPending){
-        InputStream::reconcile(motion,editingButtons,observed,hasPending,
+        InputStream::reconcile(motion,editingButtons|resumeHeld,observed,hasPending,
             [&](int bit,bool pressed){mouseButton(t,bit,pressed,at);});
     }
     void pollButtons(double t,V at,int observed){
@@ -823,7 +876,14 @@ struct App {
             if(wp==WTS_CONSOLE_CONNECT||wp==WTS_REMOTE_CONNECT)systemPause(Disconnected,false);
             return 0;
         case WM_POWERBROADCAST:
-            if(wp==PBT_APMSUSPEND)systemPause(Sleeping,true);
+            if(wp==PBT_POWERSETTINGCHANGE&&lp){
+                auto* change=reinterpret_cast<const POWERBROADCAST_SETTING*>(lp);
+                if(change->PowerSetting==GUID_SESSION_DISPLAY_STATUS&&change->DataLength==sizeof(DWORD)){
+                    DWORD state;
+                    std::memcpy(&state,change->Data,sizeof(state));
+                    if(state<=PowerMonitorDim)systemPause(DisplayOff,state==PowerMonitorOff);
+                }
+            }else if(wp==PBT_APMSUSPEND)systemPause(Sleeping,true);
             else if(wp==PBT_APMRESUMEAUTOMATIC||wp==PBT_APMRESUMESUSPEND)systemPause(Sleeping,false);
             return TRUE;
         case WM_QUERYENDSESSION:systemPause(Ending,true);return TRUE;
@@ -995,9 +1055,7 @@ struct App {
             motion.resume(t,vec(point));activeHz=30;return;
         }
         V at=vec(point);
-        int observed=(GetAsyncKeyState(VK_LBUTTON)<0?1:0)|
-                     (GetAsyncKeyState(VK_RBUTTON)<0?2:0)|(GetAsyncKeyState(VK_MBUTTON)<0?4:0);
-        pollButtons(t,at,observed);
+        pollButtons(t,at,physicalButtons());
         bool loading=(cursor.shape==wait||cursor.shape==busy)&&
                      (sample.shown()||t-cursor.missing<.15);
         float size=std::min(432.f,config.size*monitor.dpi);
@@ -1043,6 +1101,25 @@ struct App {
         double submitted=now();
         stats.push(submitted,submitted-t,monitor,config.rate,frameState,activeHz,stroke?motion.clicked:-1);
     }
+    bool previewActive()const{
+        return !blocked&&panel.isOpen()&&(panel.playing||panel.tab==3);
+    }
+    bool watchVolume()const{return loud&&!suspended()&&config.volume&&config.playful();}
+    bool watchForeground()const{
+        // Auto-hide must keep detecting when we leave the matched app.
+        return !test&&!isolated&&!blocked&&!paused&&!presenting&&!showingMenu&&!editing&&config.rules.enabled();
+    }
+    bool watchShortcuts()const{return config.reactions()&&!suspended()&&!isolated&&!test;}
+    FrameClock deadlines()const{
+        FrameClock clock;
+        clock.include(!suspended()&&!isolated,nextFrame);
+        clock.include(watchForeground(),watch.next);
+        clock.include(watchShortcuts(),nextKeys);
+        clock.include(previewActive(),uiDue);
+        clock.include(writeDue>0,writeDue);
+        clock.include(watchVolume(),checkAudio);
+        return clock;
+    }
     void run(){
         Timer timer;
         while(running){
@@ -1058,8 +1135,7 @@ struct App {
             }
             if(!running)break;
             double t=now();
-            bool checkRules=!test&&!isolated&&!blocked&&!showingMenu&&!editing&&config.rules.enabled();
-            if(checkRules&&t>=watch.next){
+            if(watchForeground()&&t>=watch.next){
                 Foreground current;
                 if(watch.read(t,current,!config.rules.items.empty())){
                     bool was=suspended();
@@ -1069,18 +1145,17 @@ struct App {
             if(writeDue>0&&t>=writeDue)deliverWriteAt(t,Settings::file(true));
             if(loud&&t>=checkAudio){
                 bool lost=false;
-                if(config.volume&&config.playful()&&!suspended())lost=!loud->connect(ctrl);
+                if(watchVolume())lost=!loud->connect(ctrl);
                 else loud->disconnect();
                 if(lost!=panel.volumeFailed){panel.volumeFailed=lost;panel.redraw();}
                 checkAudio=t+(lost?4:12);
             }
-            bool watchKeys=config.reactions()&&!suspended()&&!isolated&&!test;
-            if(watchKeys&&t>=nextKeys)checkShortcuts(t);
+            if(watchShortcuts()&&t>=nextKeys)checkShortcuts(t);
             if(!suspended()&&!isolated&&t>=nextFrame){
                 graphics(t);
                 FrameClock::advance(nextFrame,t,activeHz);
             }
-            bool view=panel.isOpen()&&(panel.playing||panel.tab==3);
+            bool view=previewActive();
             if(view&&t>=uiDue){
                 RECT area{0,rnd(57*panel.dpi),rnd(Panel::leftW*panel.dpi),rnd(409*panel.dpi)};
                 if(panel.tab==3){
@@ -1097,14 +1172,10 @@ struct App {
                 UpdateWindow(panel.window);
                 FrameClock::advance(uiDue,t,std::min(panel.tab==3?240:120,monitor.target(config.rate)));
             }
-            FrameClock clock(t);
-            clock.include(!suspended()&&!isolated,nextFrame);
-            clock.include(checkRules,watch.next);
-            clock.include(watchKeys,nextKeys);
-            clock.include(view,uiDue);
-            clock.include(writeDue>0,writeDue);
-            clock.include(loud!=nullptr,checkAudio);
-            timer.restUntil(clock.wake);
+            if(!running)break;
+            auto clock=deadlines();
+            if(clock.scheduled)timer.restUntil(clock.wake);
+            else timer.waitMessages();
         }
     }
 };

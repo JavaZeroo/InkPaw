@@ -20,6 +20,7 @@ using namespace ink;
 #include "continuity.hpp"
 #include "interaction.hpp"
 #include "workspace118.hpp"
+#include "experience119.hpp"
 static void pump(double seconds){
     double end=now()+seconds;
     while(now()<end){
@@ -438,6 +439,7 @@ static int systemtest(bool testPointer){
     CHECK(testInterruptedStroke()==0);
     CHECK(testMonitorSeams()==0);
     CHECK(testWorkspace118()==0);
+    CHECK(testExperience119()==0);
     CHECK(testLiveResize()==0);
     CHECK(testWheelInterrupts()==0);
     CHECK(testClickRange()==0);

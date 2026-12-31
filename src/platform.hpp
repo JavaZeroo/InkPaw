@@ -38,7 +38,6 @@ constexpr wchar_t MUTEX_NAME[]=L"Local\\InkPaw.D265A70B-BCD2-491F-8C83-38881D364
 constexpr UINT WM_TRAY=WM_APP+27, WM_REOPEN=WM_APP+28, WM_VOLUME_EVENT=WM_APP+29, WM_QUIT_INK=WM_APP+30;
 constexpr const wchar_t* modes[]={L"系统指针",L"圆点",L"爪印",L"仅宠物"};
 constexpr int pointerModes=int(std::size(modes));
-constexpr const wchar_t* workNames[]={L"日常",L"精细操作",L"演示"};
 constexpr float markerSizes[]={.78f,1.f,1.36f};
 constexpr Color markerColors[]={0xffc046,0x50ddba,0x58acff,0xff829a,0xb99aff};
 struct MarkerStyle {
@@ -328,14 +327,17 @@ struct Timer {
     Timer(){
         wait=CreateWaitableTimerExW(nullptr,nullptr,2,TIMER_MODIFY_STATE|SYNCHRONIZE);
         if(wait)fast=true;
-        else{
-            wait=CreateWaitableTimerW(nullptr,FALSE,nullptr);
-            period=timeBeginPeriod(1)==TIMERR_NOERROR;
-        }
+        else wait=CreateWaitableTimerW(nullptr,FALSE,nullptr);
+    }
+    void waitMessages(){
+        if(wait)CancelWaitableTimer(wait);
+        if(period){timeEndPeriod(1);period=false;}
+        MsgWaitForMultipleObjectsEx(0,nullptr,INFINITE,QS_ALLINPUT,MWMO_INPUTAVAILABLE);
     }
     void restUntil(double deadline){
         double gap=deadline-now();
         if(gap<=0)return;
+        if(!fast&&!period)period=timeBeginPeriod(1)==TIMERR_NOERROR;
         LARGE_INTEGER when;
         when.QuadPart=-std::max<LONGLONG>(1,LONGLONG(gap*1e7));
         if(wait&&SetWaitableTimer(wait,&when,0,nullptr,nullptr,FALSE)){

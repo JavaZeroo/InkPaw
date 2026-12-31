@@ -6,10 +6,10 @@
 
 ## 免费方案与适用范围
 
-**验证 1.18.0 的构建来源。** 版本标签工作流核对发布说明中的 SHA-256 后，用 GitHub 官方的 [artifact attestations](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations) 为同一份 EXE 记录来源。证明由 GitHub 保存，不改动下载文件，不增加 Release 附件。安装 GitHub CLI 后，在下载目录运行以下命令，核对仓库、版本标签和工作流。
+**验证 1.19.0 的构建来源。** 版本标签工作流核对发布说明中的 SHA-256 后，用 GitHub 官方的 [artifact attestations](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations) 为同一份 EXE 记录来源。证明由 GitHub 保存，不改动下载文件，不增加 Release 附件。安装 GitHub CLI 后，在下载目录运行以下命令，核对仓库、版本标签和工作流。
 
 ```powershell
-gh attestation verify .\InkPaw.exe --repo JavaZeroo/InkPaw --source-ref refs/tags/v1.18.0 --signer-workflow JavaZeroo/InkPaw/.github/workflows/windows.yml
+gh attestation verify .\InkPaw.exe --repo JavaZeroo/InkPaw --source-ref refs/tags/v1.19.0 --signer-workflow JavaZeroo/InkPaw/.github/workflows/windows.yml
 ```
 
 这项检查可独立于 Windows 运行。EXE 尚无 Authenticode 发布者签名，SmartScreen 仍可能提示。后续版本请替换命令中的标签。

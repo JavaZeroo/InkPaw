@@ -100,7 +100,8 @@ struct Panel {
               FadeText=180,SleepEyes,MarkerEdit,MarkerDone,EditDot,EditPaw,MarkerReset,
               Work1=190,MarkSize1=195,MarkColor1=200,KeyToggle1=210,
               Guide=220,TryDot,TryPaw,ApplyTrial,RestoreArrow,Privacy,Report,License,Credits,Feedback,Continue,AlternateKey,
-              Rules=240,MailTry,MailApply,MailBack,MailOff,MailSit,MailWalk,MailCopy,ImportTheme,DefaultTheme };
+              Rules=240,MailTry,MailApply,MailBack,MailOff,MailSit,MailWalk,MailCopy,ImportTheme,DefaultTheme,
+              MailPrev,MailNext,MailPaste,ToggleRule };
     struct Hit {int id;Box box;std::wstring name;LONG role,state;};
     PanelAccess* reader=nullptr;
     LRESULT accessible(WPARAM token);
@@ -121,18 +122,20 @@ struct Panel {
         if(tab==3&&trial){cfg.mode=trial;cfg.precision=false;cfg.ruleMode=-1;}
         return cfg;
     }
-    const wchar_t* reason=L"";
-    ThemePreview theme;
-    bool mailTry=false,mailCopy=false,autoHidden=false;
+    RuleHint rule;
+    OutfitTrial outfit;
+    bool autoHidden=false;
     bool systemContrast=false;
     bool presenting=false;
     float keySeconds=0;
     bool keyPage()const{return tab==4;}
-    bool keyPreview()const{return keyPage()||(mailTry&&mailCopy);}
-    Style displayStyle(const Settings& cfg)const{
-        auto result=cfg.style(mailTry?theme.colors:cfg.theme);
-        if(mailTry){result.mail=true;result.reduced=false;}
-        return result;
+    bool keyPreview()const{return keyPage()||outfit.reaction>=0;}
+    int previewKey()const{return outfit.reaction>=0?outfit.reaction:selectedKey;}
+    Style displayStyle(const Settings& cfg)const{return outfit.style(cfg);}
+    void endTryOn(bool reduced){
+        if(!outfit.active())return;
+        outfit.cancel();focus=MailTry;startClip(Walk);
+        if(reduced)playing=false;
     }
     float& playhead(){return keyPreview()?keySeconds:seconds;}
     float duration()const{return keyPreview()?ShortcutPlayer::loop:lengths[clip];}
@@ -191,6 +194,11 @@ struct Panel {
         if(id>=Key1&&id<Key1+keyCount)prefix=L"暂停快捷键 ";
         if(id>=Mode1&&id<Mode1+pointerModes)prefix=L"指针 ";
         std::wstring name=id==Slower?L"降低最高速度":id==Faster?L"提高最高速度":std::wstring(prefix)+label;
+        if(id==ToggleRule)name=rule.detail+L"，"+name;
+        if(id==MailPrev||id==MailNext){
+            name=id==MailPrev?L"试穿上一只":L"试穿下一只";
+            name+=std::wstring(L"，当前")+petNames[petCatalog.resolve(outfit.model)];
+        }
         bool primary=id==Continue||id==ApplyTrial||id==MailApply;
         link(id,box,std::move(name),ROLE_SYSTEM_PUSHBUTTON,
              primary?STATE_SYSTEM_DEFAULT:selected?STATE_SYSTEM_PRESSED:0);
@@ -244,15 +252,16 @@ struct Panel {
             a.spark(242,123,5.8f,0xfffcf5);a.spark(206,257,5.5f,0xffffff);
             a.spark(43,171,4.7f,0xffffff);
         }
-        a.label(keyPreview()?shortcuts[selectedKey].name:clipNames[clip],{0,316,leftW,33},21,graphite,true,1);
+        const auto model=displayStyle(config).pet;
+        a.label(keyPreview()?shortcuts[previewKey()].name:clipNames[clip],{0,316,leftW,33},21,graphite,true,1);
         wchar_t meta[94]{};
         if(playing&&keyPreview())
-            swprintf(meta,94,L"%ls    /    %.2f 秒",shortcuts[selectedKey].label,ShortcutPlayer::duration);
+            swprintf(meta,94,L"%ls    /    %.2f 秒",shortcuts[previewKey()].label,ShortcutPlayer::duration);
         else if(playing)
-            swprintf(meta,94,L"%ls   /   预览 %.2f 秒",petNames[config.pet],duration());
+            swprintf(meta,94,L"%ls   /   预览 %.2f 秒",petNames[model],duration());
         else{
             int i=std::clamp(1+int(playhead()*frameCount()/duration()),1,frameCount());
-            swprintf(meta,94,L"%ls   /   %.2f 秒   /   第 %d 帧，共 %d 帧",petNames[config.pet],duration(),i,frameCount());
+            swprintf(meta,94,L"%ls   /   %.2f 秒   /   第 %d 帧，共 %d 帧",petNames[model],duration(),i,frameCount());
         }
         a.label(meta,{0,352,leftW,23},13,0x725c39,false,1);
         link(Timeline,{27,381,230,24},L"预览进度，左右键逐帧查看",ROLE_SYSTEM_SLIDER);
@@ -284,12 +293,16 @@ struct Panel {
             else a.fill(r,chosen?graphite:hover==Work1+i?0xffdb8f:0xfff7e5,9);
             a.label(workNames[i],r,13,chosen?paper:graphite,chosen,1,chosen);
         }
+        if(rule.visible()&&!hotkeyFailed){
+            a.label(rule.summary.c_str(),{10,501,145,29},12,graphite,true,1);
+            button(a,ToggleRule,{156,501,110,29},rule.action.c_str(),false,12);
+            return;
+        }
         wchar_t tip[96]{};
         if(hotkeyFailed)wcscpy(tip,L"快捷键已占用，可在偏好设置中切换");
         else if(hover==Work1+1)wcscpy(tip,hasPetSounds?L"使用系统指针，静音，减少动作干扰":L"使用系统指针，减少动作干扰");
         else if(hover==Work1+2)wcscpy(tip,L"暂时收起宠物，保留系统指针");
         else if(hover==Work1)wcscpy(tip,L"恢复你选择的指针和动作");
-        else if(*reason&&!presenting)swprintf(tip,std::size(tip),L"%ls",reason);
         else if(!config.hotkey)wcscpy(tip,L"右键托盘图标也可切换模式");
         else swprintf(tip,std::size(tip),L"%ls    %ls",keyNames[config.hotkey],presenting?L"结束演示":L"暂停 / 继续");
         a.label(tip,{8,500,268,29},12,0x72562f,false,1);
@@ -336,28 +349,35 @@ struct Panel {
         button(a,MarkerReset,{625,421,110,31},L"恢复此样式",false,13);
     }
     void appearance(Painter& a,const Settings& config){
-        if(mailTry){
+        if(outfit.active()){
+            const auto& theme=outfit.palette;
             button(a,MailBack,{310,76,92,33},L"‹  外观");
             if(theme.colors.custom||theme.pending)
                 button(a,DefaultTheme,{455,76,133,33},L"恢复内置配色",false,13);
             button(a,ImportTheme,{600,76,135,33},L"导入配色包…",false,13);
-            if(a.high)a.frame({310,128,425,122});
-            else a.fill({310,128,425,122},0xfff2d6,16);
-            a.label(theme.colors.custom?L"邮差装扮 · 自定义配色":L"邮差装扮",{329,140,287,34},22,graphite,true);
-            float dot=642;
+            if(a.high)a.frame({310,122,425,88});
+            else a.fill({310,122,425,88},0xfff2d6,14);
+            a.label(theme.colors.custom?L"邮差装扮 · 自定义配色":L"邮差装扮",{327,132,294,34},21,graphite,true);
+            float dot=643;
             for(auto color:{theme.colors.leather,theme.colors.trim,theme.colors.flap}){
-                a.disk(dot,157,10,color);a.ring(dot,157,10,a.high?a.ink:graphite,1);dot+=29;
+                a.disk(dot,149,10,color);a.ring(dot,149,10,a.high?a.ink:graphite,1);dot+=29;
             }
-            a.label(L"小挎包随步子轻摆，坐下时整理信件。",{330,182,389,26},14,graphite);
-            a.label(L"复制时盖一枚印章，粘贴时送出信件。",{330,208,389,26},14,graphite);
-            a.label(L"在左侧预览",{310,263,415,30},14,graphite,true);
-            button(a,MailWalk,{310,299,136,35},L"走路",!mailCopy&&clip==Walk);
-            button(a,MailSit,{455,299,136,35},L"整理信件",!mailCopy&&clip==Sit);
-            button(a,MailCopy,{600,299,135,35},L"复制盖章",mailCopy);
-            a.label(theme.pending?L"配色只在左侧预览。返回外观可放弃更改。":L"所有宠物共用装扮，切换宠物后仍会穿戴。",{310,348,425,25},13,quiet);
+            a.label(L"用左右键换宠物试穿。应用时只保存装扮和配色。",{328,170,395,26},14,graphite);
+            button(a,MailPrev,{310,225,106,37},L"‹  上一只");
+            button(a,MailNext,{629,225,106,37},L"下一只  ›");
+            std::wstring wearer=petNames[petCatalog.resolve(outfit.model)];
+            wearer+=L"   "+std::to_wstring(outfit.index()+1)+L" / "+std::to_wstring(petCatalog.size());
+            a.label(wearer.c_str(),{420,225,205,37},16,graphite,true,1);
+            button(a,MailWalk,{310,280,100,36},L"走路",!keyPreview()&&clip==Walk);
+            button(a,MailSit,{418,280,101,36},L"整理信件",!keyPreview()&&clip==Sit);
+            button(a,MailCopy,{527,280,100,36},L"复制盖章",outfit.reaction==0);
+            button(a,MailPaste,{635,280,100,36},L"粘贴投递",outfit.reaction==1);
+            a.label(theme.pending?L"配色尚未保存。返回或关闭设置可放弃更改。":
+                L"所有宠物共用装扮。试穿不会换掉桌面上的宠物。",{310,334,425,26},13,quiet);
             a.label(config.reduced?L"已开启减少动效，桌面只显示静态挎包。":
-                config.reactions()&&config.allows(Shortcut::Copy)?L"试穿期间不会改变桌面，应用后可随时取下。":
-                L"桌面盖章需使用日常模式并开启复制动画。",{310,373,425,24},13,quiet);
+                config.reactions()&&config.allows(Shortcut::Copy)&&config.allows(Shortcut::Paste)?
+                L"复制时盖章，粘贴时送出信件。可随时取下装扮。":
+                L"桌面盖章与投递需使用日常模式并开启相应动画。",{310,362,425,26},13,quiet);
             button(a,MailOff,{310,409,130,39},config.mail?L"取下装扮":L"取消试穿");
             button(a,MailApply,{536,409,199,39},theme.pending?
                 (theme.colors.custom?L"应用并安装配色":L"应用并恢复内置配色"):config.mail?L"已应用 · 完成":L"应用到桌面",true);
@@ -651,7 +671,7 @@ struct Panel {
     }
     void guide(Painter& a,const Settings& cfg){
         a.label(cfg.pointerMode()?L"认识你的桌面伙伴":L"从系统指针开始",{310,78,333,36},22,graphite,true);
-        a.label(L"1.18.0",{637,82,98,28},13,quiet,false,2);
+        a.label(L"1.19.0",{637,82,98,28},13,quiet,false,2);
         a.label(restorePending?L"未确认指针已恢复。请选择「恢复系统指针」重试。":
                 L"在试玩场试用新指针，选择「应用到桌面」后才会切换。",
                 {311,115,430,26},14,restorePending?0x9b521b:quiet);
@@ -678,7 +698,7 @@ struct Panel {
         button(a,Continue,{565,391,171,40},L"继续使用当前指针",true);
     }
     void background(const Settings& config,bool paused){
-        int page=tab+8*editingMarker+32*trial+128*int(mailTry);
+        int page=tab+8*editingMarker+32*trial+128*int(outfit.active());
         size_t oldCount=hits.size();
         auto prior=findHit(focus);
         LONG priorState=prior?prior->state:0;
@@ -787,7 +807,7 @@ struct Panel {
                    buffer.dc,invalid.left,invalid.top,SRCCOPY);
             return;
         }
-        Shortcut key=shortcuts[selectedKey].action;
+        Shortcut key=shortcuts[previewKey()].action;
         Pose pose=keyPreview()?previewShortcut(key,keySeconds,-1.06f,cfg.sleepLook&&key==Shortcut::Find)
                            :sample(clip,seconds,angle);
         if(!keyPreview()&&clip==Run)Gallop::preview(pose,Pet(cfg.pet),RunningGait::pace(cfg.maxSpeed,float(cfg.size)));

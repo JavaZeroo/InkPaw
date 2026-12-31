@@ -21,8 +21,12 @@ static int testPanel116(App& a){
     for(int page=0;page<8;++page){
         a.doPanel(page<5?Panel::Tab1+page:page==5?Panel::Guide:Panel::Tab1);
         if(page==6)p.editingMarker=1;
-        if(page==7)p.mailTry=true;
+        if(page==7){
+            p.outfit.start(config);p.outfit.cycle(1);p.outfit.reaction=1;
+            p.rule={L"规则 · Paint",L"自动 · Paint.exe · 默认日常",L"临时用日常"};
+        }
         p.paint(screen.dc,config,false,{0,0,w,h});
+        if(page==7)CHECK(p.findHit(Panel::MailNext)&&p.findHit(Panel::MailPaste)&&p.findHit(Panel::ToggleRule));
         LONG count=0;
         CHECK(client->get_accChildCount(&count)==S_OK&&count>0&&size_t(count)==p.hits.size());
         p.focus=0;
@@ -33,6 +37,8 @@ static int testPanel116(App& a){
             VARIANT child{},role{},state{},picked{};child.vt=VT_I4;child.lVal=i;
             BSTR label=nullptr;
             CHECK(client->get_accName(child,&label)==S_OK&&label&&*label&&hit.name==label);
+            if(hit.id==Panel::MailNext)CHECK(hit.name.find(petNames[Tabby])!=std::wstring::npos);
+            if(hit.id==Panel::ToggleRule)CHECK(hit.name.find(L"Paint.exe")!=std::wstring::npos);
             freeText(label);++labels;
             CHECK(client->get_accRole(child,&role)==S_OK&&role.vt==VT_I4&&role.lVal==hit.role);
             CHECK(client->get_accState(child,&state)==S_OK&&state.vt==VT_I4&&(state.lVal&STATE_SYSTEM_FOCUSABLE));
@@ -50,7 +56,7 @@ static int testPanel116(App& a){
         CHECK((p.base.pixels[0]&0xffffff)==0xffffff);
     }
     CHECK(toggles==3);
-    p.systemContrast=oldSystem;p.dpi=oldScale;
+    p.systemContrast=oldSystem;p.dpi=oldScale;p.rule={};
     a.doPanel(Panel::Tab1);
     printf("Panel access: %d MSAA labels, roles, focus stops and hit tests, 8 high-contrast views.\n",labels);
     return 0;

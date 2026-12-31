@@ -1,10 +1,10 @@
 <p align="center">
-  <img src="docs/media/mail-carrier.gif" width="100%" alt="墨爪 InkPaw 1.18.0 · 黑猫背上海蓝邮包，拖动、拍爪，复制时盖章，粘贴时投递" />
+  <img src="docs/media/mail-carrier.gif" width="100%" alt="墨爪 InkPaw 1.19.0 · 黑猫背上海蓝邮包，拖动、拍爪，复制时盖章，粘贴时投递" />
 </p>
 
 <p align="center">
-  <strong><a href="https://github.com/JavaZeroo/InkPaw/releases/download/v1.18.0/InkPaw.exe">下载 InkPaw.exe · v1.18.0</a></strong>
-  &nbsp; · &nbsp; <a href="https://github.com/JavaZeroo/InkPaw/releases/tag/v1.18.0">发布说明与校验值</a>
+  <strong><a href="https://github.com/JavaZeroo/InkPaw/releases/download/v1.19.0/InkPaw.exe">下载 InkPaw.exe · v1.19.0</a></strong>
+  &nbsp; · &nbsp; <a href="https://github.com/JavaZeroo/InkPaw/releases/tag/v1.19.0">发布说明与校验值</a>
   &nbsp; · &nbsp; <a href="使用说明.txt">使用说明</a>
   &nbsp; · &nbsp; <a href="README.en.md">English</a>
 </p>
@@ -18,18 +18,36 @@
 | ![小棕狗用前爪按着金色圆点，后腿交替迈步](docs/media/dragging.gif) | ![黑猫让开屏底的模拟候选栏，选词后再回来](docs/media/typing.gif) | ![橘猫复制一张纸条，连续粘贴两次，再收进文件夹](docs/media/shortcuts.gif) |
 | 前爪抓住，后脚轮流蹬地 | 连续选词时留在框外 | 连续粘贴，第二次拍得更快 |
 
-## 1.18 · 在屏幕底部也能安心打字
+## 1.19 · 让八只宠物轮流试穿
+
+打开 **外观 → 试穿邮差装扮**，按 <kbd>←</kbd> <kbd>→</kbd> 换一只试穿。邮包配色和动作进度会保留，桌面上的宠物也会留在原位。试试「复制盖章」和「粘贴投递」，选好再应用，或按 <kbd>Esc</kbd> 放弃更改。
+
+<p align="center">
+  <img src="docs/media/try-on.gif" width="764" alt="墨爪设置窗口，八只宠物依次试穿海蓝邮包，展示走路、整理信件、复制盖章与粘贴投递" />
+</p>
+
+- **看清是哪条规则在起作用。** 设置左下角和托盘菜单显示命中的应用。在精细操作和日常之间临时切换，或让收起的宠物回来，再点一下就能恢复规则。
+- **熄屏后停止刷新。** 收到 Windows 熄屏或锁定通知时，设置预览也会暂停。亮屏时保留手动暂停状态，按住鼠标恢复跟随也不会把旧拖动当成新点击。
+
+[查看 1.19 验收记录](docs/validation-1.19.md) · [查看发布说明](docs/releases/v1.19.0.md)
+
+<details>
+<summary>之前的更新 · 屏底选词、多屏切换与指针恢复</summary>
+
+### 1.18 · 在屏幕底部也能安心打字
 
 - **选词时留在旁边。** 当短输入框下方空间不足，宠物会为可能向上展开的候选栏留出位置。点击候选栏旁的普通按钮，仍能看到它拍爪。上图用模拟候选栏演示连续两轮选词。
 - **拔掉副屏后逐渐恢复大小。** 墨爪会重新核对屏幕边界。即使鼠标贴着屏幕边缘，宠物也能按当前屏幕缩放。正常跨屏保留原有的防抖和步态。
 
 [查看 576 组候选栏布局和 768 条模拟断屏回放](docs/validation-1.18.md)。候选栏位置由几何信息估算，墨爪不读取输入内容。
 
-## 1.17.1 · 切回系统指针
+### 1.17.1 · 切回系统指针
 
 用圆点、爪印或仅宠物时，暂停或退出会检查 Windows 是否接受了恢复指针的请求。若恢复失败，墨爪会自动重试。运行中仍有提示时，右键托盘图标选「恢复系统指针」，或在设置中按 <kbd>F1</kbd> 重试。
 
 1.17.1 沿用原来的步态和拍爪位置，新增[整段落脚检查和 1,944 条急停反向回放](docs/validation-1.17.1.md)。鼠标左右微动 1 个像素时，回放中的宠物没有误转身。
+
+</details>
 
 ## 今天谁来送信？
 
@@ -37,7 +55,7 @@
 
 - **八只宠物，一套外观设置。** 在「外观」选一只宠物，调整大小和眼睛颜色。换成仓鼠或灰兔，也能在同一个位置点「试穿邮差装扮」。
 - **给信件盖章。** 预览装扮后点「应用到桌面」。切换宠物后仍会穿戴。日常模式下，按 <kbd>Ctrl</kbd> + <kbd>C</kbd> 盖章，再按 <kbd>Ctrl</kbd> + <kbd>V</kbd> 投递。想换回原样，点「取下装扮」。
-- **换一套邮包配色。** 在试穿页导入[海蓝配色包](themes/sea.inkpaw)，从托盘换宠物看[试穿效果](docs/media/sea-mail.png)。点「应用并安装配色」才会保存，恢复内置配色即可卸载。动图逐只展示换色，实际应用后所有宠物共用同一配色。
+- **换一套邮包配色。** 在试穿页导入[海蓝配色包](themes/sea.inkpaw)，点「上一只」「下一只」比较[试穿效果](docs/media/sea-mail.png)。点「应用并安装配色」才会保存，恢复内置配色即可卸载。动图逐只展示换色，实际应用后所有宠物共用同一配色。
 - **默认独立运行。** 主程序内含八只宠物和四种音效，无需安装插件。如需扩展，可在启动时用 `--plugin` 指定受信任的本地原生 DLL。确认后仅本次加载，详见[插件说明](docs/plugins.md)。
 
 ## 把它带到桌面
@@ -80,7 +98,7 @@
 
 ## 让它跟着应用切换模式
 
-打开「偏好设置 → 应用规则与辅助功能」，选择已打开的程序或浏览 EXE，选好行为后点「添加或更新」。例如，给绘图软件选「精细操作」，保留系统指针并静音。给播放器选「收起宠物」，切回桌面就会恢复。前台应用稳定约 250 毫秒后才切换，托盘里可以查看原因和临时覆盖规则。
+打开「偏好设置 → 应用规则与辅助功能」，选择已打开的程序或浏览 EXE，选好行为后点「添加或更新」。例如，给绘图软件选「精细操作」，保留系统指针并静音。给播放器选「收起宠物」，切回桌面就会恢复。前台应用稳定约 250 毫秒后才切换。设置左下角和托盘里都能查看规则和临时切换模式。切换到另一个应用后，墨爪会重新匹配。
 
 用 <kbd>Tab</kbd> 移动焦点，<kbd>Enter</kbd> 确认。这里还可以开启高对比度或减少动效。减少动效会保留行走和拍爪，暂停翻滚和快捷键动画等反应。
 
@@ -109,13 +127,13 @@
 <details>
 <summary><strong>校验下载的 EXE</strong></summary>
 
-v1.18.0 暂无 Windows 发布者签名。GitHub Actions 提供[构建来源证明及验证步骤](docs/signing.md)。可在存放文件的目录打开 PowerShell，将下方命令输出的 SHA-256 与 [v1.18.0 发布说明](https://github.com/JavaZeroo/InkPaw/releases/tag/v1.18.0) 中的值核对。
+v1.19.0 暂无 Windows 发布者签名。GitHub Actions 提供[构建来源证明及验证步骤](docs/signing.md)。可在存放文件的目录打开 PowerShell，将下方命令输出的 SHA-256 与 [v1.19.0 发布说明](https://github.com/JavaZeroo/InkPaw/releases/tag/v1.19.0) 中的值核对。
 
 ```powershell
 Get-FileHash -Algorithm SHA256 -LiteralPath .\InkPaw.exe
 ```
 
-v1.18.0 的 SHA-256 为 `598bb393763f1bcac7b27f1dfc2279dc55a24be025cf7edaf2ee02ec40773666`。
+v1.19.0 的 SHA-256 为 `ea47d16816e3b6d545540babb4f1c0d1e53d3244869d6e507b8e53636c3525ef`。
 
 </details>
 

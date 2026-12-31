@@ -2,14 +2,16 @@
 
 Windows x64 桌面宠物。直接运行 `release/InkPaw.exe`，日常操作见《使用说明.txt》。C++17 和 Win32 实现，使用系统图形接口。资源随程序打包，无需联网。建议使用 Windows 11 或 Windows 10 22H2。
 
-## 1.18.0 维护入口
+## 1.19.0 维护入口
 
-在仓库根目录运行 `.\build.ps1 -Stage -Test -Extended`。本地验证发布流程使用 `.\tools\reproduce.ps1 -Test -StageRelease`，会在两个空目录分别构建，核对版本和[发布说明](releases/v1.18.0.md)中的 SHA-256。仅 GitHub Actions 的版本标签任务对外发布，操作见[分发说明](distribution.md)。
+在仓库根目录运行 `.\build.ps1 -Stage -Test -Extended`。本地验证发布流程使用 `.\tools\reproduce.ps1 -Test -StageRelease`，会在两个空目录分别构建，核对版本和[发布说明](releases/v1.19.0.md)中的 SHA-256。仅 GitHub Actions 的版本标签任务对外发布，操作见[分发说明](distribution.md)。
 
 | 修改目标 | 代码入口与约束 | 回归入口 |
 | --- | --- | --- |
 | 手势、输入事件排序 | [输入事件](../src/input-stream.hpp)保留按键边沿、时间及同一份位置。桌面和[试玩场](../src/playground.hpp)共用手势判断 | [跨帧输入](../tests/input116.hpp) |
 | 调度、热键 | [帧时钟](../src/frame-clock.hpp)推进下一帧时间，避免落后时连补多帧。[热键](../src/pause-key.hpp)在替换成功后释放旧注册 | [暂停与调度](../tests/desktop117.hpp) |
+| 休眠、熄屏与锁定 | [会话通知](../src/support.hpp)和[主循环](../src/application.hpp)分别处理多项暂停原因和唤醒时间。没有定时任务时只等待消息，待保存偏好有自己的截止时间 | [通知顺序和输入恢复](../tests/experience119.hpp) · [隔离桌面](../tests/editor-session.cpp) |
+| 规则说明、临时模式和试穿 | [规则策略](../src/workrules.hpp)为设置和托盘提供相同的说明。[试穿会话](../src/theme-control.hpp)保存预览宠物、配色和快捷键动作 | [1.19 验收](validation-1.19.md) |
 | 新宠物与外观 | [角色目录](../src/pets.hpp)区分可保存的编号与本次运行的插件位置。设置、辅助功能和托盘共用此目录。试穿的临时颜色独立于持久化配置 | [渲染器与布局](../tests/renderer117.cpp) · [配色读写](../tests/theme117.hpp) |
 | 动作落点 | [骨架](../src/rig.hpp)负责抬腕弧线，[接触约束](../src/contacts.hpp)合并补步与计划抬脚。修改渲染时应复用宿主骨架 | [落点](../tests/backtap.hpp) · [拖动矩阵](../tools/validate-pulls.cpp) |
 | 性能与提交流程 | [基准](../src/benchmark.hpp)独立于程序入口。默认通过[隔离桌面脚本](../tools/benchmark.ps1)运行，避免影响当前指针 | [测量步骤](performance-117.md) |
@@ -118,6 +120,7 @@ python tools/interaction-film.py build/v113/src build/InkPaw-1.14.0-preview.mp4
 准备 Windows、MinGW-w64、Python 3 和 FFmpeg。将 `ffmpeg` 加入 PATH 或用环境变量 `FFMPEG` 指定完整路径。在仓库根目录运行 `python tools/showcase.py`，生成的图片和动画位于 `docs/media`。
 
 - [首页演示工具](../tools/showcase.cpp)使用桌面程序的动画和绘制代码。以 120 Hz 模拟鼠标与快捷键，按 30 帧/秒输出横幅和三张动作卡片。横幅里黑猫挎着海蓝色邮包，拖动、拍爪、盖章和投递后回到起点。
+- 试穿演示 `try-on.gif` 调用设置窗口的按键处理和绘制路径，按 24 帧/秒轮看八只宠物。静态示例 `sea-mail.png` 取自同一个离屏窗口，使用[仓库配色样例](../themes/sea.inkpaw)。
 - [合成脚本](../tools/showcase.py)同时生成八只内置宠物的图鉴 `pets.png` 和 24 帧/秒的换色动画 `postmates.gif`。八只宠物坐着试穿同一款邮包，依次从内置配色切换到海蓝，再恢复原色。
 
 ### 复现 1.15 与 1.16 的历史慢拖对照

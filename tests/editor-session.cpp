@@ -181,6 +181,46 @@ static int exerciseUpper(HWND window){
     return 0;
 }
 
+// Exercise the real HWND, raw-device subscription and event wait. The
+// power report goes only to this process on its noninteractive desktop.
+static int checkStandby(){
+    App a;a.isolated=a.test=true;
+    VERIFY(a.init(false));
+    a.showPanel();
+    VERIFY(a.previewActive()&&a.deadlines().scheduled);
+    auto registered=[](){
+        UINT n=0;
+        if(GetRegisteredRawInputDevices(nullptr,&n,sizeof(RAWINPUTDEVICE))==UINT(-1))return -1;
+        std::vector<RAWINPUTDEVICE> devices(n);
+        if(n&&GetRegisteredRawInputDevices(devices.data(),&n,sizeof(RAWINPUTDEVICE))==UINT(-1))return -1;
+        return int(std::count_if(devices.begin(),devices.end(),[](auto d){
+            return d.usUsagePage==1&&d.usUsage==2;
+        }));
+    };
+    VERIFY(registered()==0);
+    a.syncMouse(true);VERIFY(a.raw&&registered()==1);
+    a.togglePause();
+    VERIFY(!a.raw&&registered()==0&&a.previewActive());
+    struct Update {GUID setting;DWORD length,data;};
+    Update event{GUID_SESSION_DISPLAY_STATUS,sizeof(DWORD),PowerMonitorOff};
+    auto send=[&](){SendMessageW(a.ctrl,WM_POWERBROADCAST,PBT_POWERSETTINGCHANGE,LPARAM(&event));};
+    send();VERIFY(!a.previewActive()&&!a.deadlines().scheduled);
+    float start=a.panel.playhead();
+    auto wake=[](HWND w,UINT,UINT_PTR id,DWORD){
+        KillTimer(w,id);PostMessageW(w,WM_QUIT_INK,0,0);
+    };
+    VERIFY(SetTimer(a.ctrl,42,150,wake));
+    a.run();
+    VERIFY(a.panel.playhead()==start&&a.uiDue==0);
+    event.data=PowerMonitorOn;send();
+    VERIFY(a.paused&&a.previewActive()&&a.deadlines().scheduled);
+    a.togglePause();VERIFY(!a.suspended());
+    a.syncMouse(true);VERIFY(registered()==1);
+    a.syncMouse(false);VERIFY(registered()==0);
+    std::puts("PASS: private Windows desktop, raw mouse unbind and rebind, idle message wake, frozen preview, manual pause.");
+    return 0;
+}
+
 int wmain(){
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     HDESK previous=GetThreadDesktop(GetCurrentThreadId());
@@ -213,6 +253,12 @@ int wmain(){
         for(int id:{100,101})DestroyWindow(GetDlgItem(w,id));
     }
     DestroyWindow(w);FreeLibrary(rich);
+    if(!rc){
+        ULONG_PTR token=0;gd::GdiplusStartupInput init;
+        VERIFY(gd::GdiplusStartup(&token,&init,nullptr)==gd::Ok);
+        rc=checkStandby();
+        gd::GdiplusShutdown(token);
+    }
     SetThreadDesktop(previous);CloseDesktop(desktop);
     return rc;
 }

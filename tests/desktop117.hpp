@@ -36,7 +36,7 @@ static int testDesktop117(){
         FrameClock::advance(next,9,hz);
         CHECK(std::abs(next-9-1./hz)<1.e-8);
     }
-    FrameClock clock(10);clock.include(false,0);clock.include(true,10.1);clock.include(true,10.5);
+    FrameClock clock;clock.include(false,0);clock.include(true,10.1);clock.include(true,10.5);
     CHECK(clock.wake==10.1);
     Playground game;game.reset(now());
     game.press({200,203},1);
@@ -60,18 +60,21 @@ static int testDesktop117(){
     for(int i=0;i<petCatalog.size();++i){
         a.doPanel(Panel::Pet1+petCatalog[i]);
         CHECK(a.config.pet==petCatalog[i]);
-        a.doPanel(Panel::MailTry);CHECK(a.panel.mailTry);
-        a.doPanel(Panel::MailApply);CHECK(a.config.style().mail&&!a.panel.mailTry);
+        a.doPanel(Panel::MailTry);CHECK(a.panel.outfit.active());
+        a.doPanel(Panel::MailApply);CHECK(a.config.style().mail&&!a.panel.outfit.active());
         a.doPanel(Panel::Eyes1+3);CHECK(a.config.style().eyes==irises[3]);
     }
     CHECK(a.config.lastBuiltin==Rabbit);
-    a.doPanel(Panel::MailTry);a.doPanel(Panel::MailSit);
-    a.panel.theme.choose({true,0x156d89,0x78e0cc,0x36aac1});
+    a.doPanel(Panel::MailTry);
+    a.doPanel(Panel::MailNext);CHECK(a.panel.outfit.model==Ink&&a.config.pet==LocalPet);
+    a.doPanel(Panel::MailPrev);CHECK(a.panel.outfit.model==LocalPet&&a.config.lastBuiltin==Rabbit);
+    a.doPanel(Panel::MailSit);
+    a.panel.outfit.palette.choose({true,0x156d89,0x78e0cc,0x36aac1});
     a.doPanel(Panel::Pet1+Golden);
-    CHECK(a.panel.mailTry&&a.panel.clip==Sit&&a.panel.theme.pending);
+    CHECK(a.panel.outfit.active()&&a.panel.clip==Sit&&a.panel.outfit.palette.pending);
     CHECK(a.panel.displayStyle(a.config).leather==0x156d89&&!a.config.theme.custom);
     a.doPanel(Panel::MailBack);
-    CHECK(!a.panel.mailTry&&!a.config.theme.custom&&a.config.mail);
+    CHECK(!a.panel.outfit.active()&&!a.config.theme.custom&&a.config.mail);
     // A plugin may produce valid geometry but forget to present a pose.
     fake.draw=[](Canvas& b,const Rig&,Color,bool){b.bead({},8);b.flush(0);};
     std::vector<Color> pixels(200*200);

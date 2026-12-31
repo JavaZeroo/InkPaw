@@ -45,6 +45,8 @@ for i, name in enumerate(["mail-carrier", "dragging", "typing", "shortcuts"]):
 encode(current, 4, "1080x190", 1, media / "pets.png", ["-frames:v", "1", "-vf", "format=rgb24"])
 
 encode(current, 5, "1080x190", 24, media / "postmates.gif", ["-vf", palette, "-loop", "0"])
+encode(current, 6, "764x536", 24, media / "try-on.gif", ["-vf", palette, "-loop", "0"])
+encode(current, 7, "764x536", 1, media / "sea-mail.png", ["-frames:v", "1", "-vf", "format=rgb24"])
 
 if args.compare:
     sp.run([sys.executable, "tools/pickup-film.py", args.compare], check=True)

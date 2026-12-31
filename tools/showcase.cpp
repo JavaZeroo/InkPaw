@@ -135,7 +135,7 @@ struct Film {
             g.disk(84,70,5.7f,0xe56b49);
             g.label(L"SEA POST",{122,41,210,50},22,cream,true);
             g.fill({355,46,108,39},honey,19.5f);
-            g.label(L"v1.18.0",{355,45,108,39},20,pine,true,1);
+            g.label(L"v1.19.0",{355,45,108,39},20,pine,true,1);
             g.label(L"墨爪",{47,86,185,111},77,cream,true);
             g.label(L"InkPaw",{220,92,331,105},67,honey,true);
             g.line(198,241,233,241,honey,3);
@@ -274,7 +274,49 @@ struct Film {
         return fwrite(frame.pixels,4,w*h,stdout)==size_t(w*h);
     }
 };
+// Use the settings window's actual handler and painter, without opening a
+// visible window or loading a user profile. Advance only the preview clock.
+int tryOn(bool still){
+    App app;app.test=app.isolated=true;app.config=Settings::firstUse();
+    auto sea=MailTheme::read(L"themes\\sea.inkpaw");
+    if(!sea.custom)return 2;
+    app.doPanel(Panel::MailTry);
+    auto& p=app.panel;
+    p.outfit.palette.choose(sea);
+    Surface frame;
+    constexpr int w=Panel::W,h=Panel::H;
+    if(!frame.resize(w,h))return 3;
+    constexpr int actions[]={Panel::MailWalk,Panel::MailSit,Panel::MailCopy,Panel::MailPaste};
+    constexpr int fps=24,hold=29;
+    static_assert(PetCount==2*std::size(actions));
+    if(still){
+        // Keep the static palette guide in sync with the native dialog.
+        for(int i=0;i<PetCount&&p.outfit.model!=Golden;++i)app.doPanel(Panel::MailNext);
+        if(p.outfit.model!=Golden)return 5;
+        p.focus=Panel::MailSit;app.doPanel(p.focus);p.seconds=1.53f;
+        p.paint(frame.dc,app.config,false,{0,0,w,h});
+        GdiFlush();
+        return fwrite(frame.pixels,4,w*h,stdout)==size_t(w*h)?0:4;
+    }
+    for(int i=0;i<PetCount;++i){
+        if(i)app.panelMessage(nullptr,WM_KEYDOWN,VK_RIGHT,1);
+        if(i%2==0){
+            p.focus=actions[i/2];
+            app.doPanel(p.focus);
+        }
+        if(p.outfit.model!=petCatalog[i]||app.config.pet!=Ink)return 5;
+        for(int j=0;j<hold;++j){
+            p.playhead()=std::fmod(float((i%2)*hold+j)/fps,p.duration());
+            p.paint(frame.dc,app.config,false,{0,0,w,h});
+            GdiFlush();
+            for(int k=0;k<w*h;++k)frame.pixels[k]|=0xff000000;
+            if(fwrite(frame.pixels,4,w*h,stdout)!=size_t(w*h))return 4;
+        }
+    }
+    return 0;
+}
 int render(int scene){
+    if(scene==6||scene==7)return tryOn(scene==7);
     // scene, width, height, frame count and simulation ticks per frame.
     constexpr int clips[][5]={{0,1088,320,286,4},{1,384,268,129,4},{2,384,268,158,4},
                               {3,384,268,108,4},{4,1080,190,1,1},{5,1080,190,144,5}};
