@@ -64,6 +64,10 @@ try {
         if ($LASTEXITCODE) { throw 'Diagnostic renderer build failed' }
         & .\build\art.exe bench
         if ($LASTEXITCODE) { throw 'Renderer benchmark failed' }
+        & g++ -O3 -ffast-math -Wall -Wextra -std=c++17 -static -s tests/canvas120.cpp -o build/canvas-check.exe
+        if ($LASTEXITCODE) { throw 'Canvas comparison build failed' }
+        & .\build\canvas-check.exe
+        if ($LASTEXITCODE) { throw 'Generic and accelerated rendering differ' }
         & g++ @flags tests/wincheck.cpp build/resources.o -o build/wincheck.exe @libs
         if ($LASTEXITCODE) { throw 'Windows test build failed' }
         if ($TestPointer) { & .\build\wincheck.exe --pointer }

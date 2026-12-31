@@ -672,7 +672,7 @@ struct Panel {
     }
     void guide(Painter& a,const Settings& cfg){
         a.label(cfg.pointerMode()?L"认识你的桌面伙伴":L"从系统指针开始",{310,78,333,36},22,graphite,true);
-        a.label(L"1.19.0",{637,82,98,28},13,quiet,false,2);
+        a.label(L"1.20.0",{637,82,98,28},13,quiet,false,2);
         a.label(restore.state!=PointerFeedback::None?restore.text():
                 L"在试玩场试用新指针，选择「应用到桌面」后才会切换。",
                 {311,115,430,26},14,restore.pending()?0x9b521b:quiet);

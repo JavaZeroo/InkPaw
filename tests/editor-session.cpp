@@ -183,9 +183,11 @@ static int exerciseUpper(HWND window){
 
 // Exercise the real HWND, raw-device subscription and event wait. The
 // power report goes only to this process on its noninteractive desktop.
+#include "capture120.hpp"
 static int checkStandby(){
     App a;a.isolated=a.test=true;
     VERIFY(a.init(false));
+    VERIFY(checkCaptureWindows(a)==0);
     a.showPanel();
     VERIFY(a.previewActive()&&a.deadlines().scheduled);
     auto registered=[](){

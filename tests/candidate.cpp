@@ -4,6 +4,7 @@ using namespace ink;
 #define CHECK(ok) do { if(!(ok)){std::fprintf(stderr,"%s:%d failed: %s\n",__FILE__,__LINE__,#ok);return 1;} } while(0)
 #include "traction.hpp"
 #include "desktop-trace.hpp"
+#include "run120.hpp"
 #include "slow-pull.hpp"
 #include "input115.hpp"
 #include "support115.hpp"
@@ -68,6 +69,10 @@ int wmain(int argc,wchar_t** argv){
     CHECK(argc==2 || (argc==3 && !std::wcscmp(argv[2],L"--full")));
     CHECK(verifyEdition(argv[1])==0);
     CHECK(testRestoreNotice120()==0);
+    CHECK(testLoginRepair120()==0);
+    CHECK(testCapturePolicy120()==0);
+    CHECK(testRunCycles120()==0);
+    CHECK(testUnevenFrames120()==0);
     CHECK(testDesktop117()==0);
     CHECK(testTheme117()==0);
     CHECK(testSupport115()==0);

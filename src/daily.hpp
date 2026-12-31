@@ -1,48 +1,10 @@
 #pragma once
 #include "daily-ids.h"
 #include <commdlg.h>
+#include "login-shortcut.hpp"
+#include "pet-capture.hpp"
+
 namespace ink {
-// An opt-in, per-user Windows Startup shortcut. Never touch another
-// application's shortcut or change login behavior merely by opening the UI.
-struct LoginShortcut {
-    std::wstring link,exe;
-    LoginShortcut(){
-        wchar_t file[32768]{};
-        DWORD n=GetModuleFileNameW(nullptr,file,DWORD(std::size(file)));
-        PWSTR dir=nullptr;
-        if(n&&n<std::size(file)&&SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Startup,0,nullptr,&dir))){
-            exe.assign(file,n);link=std::wstring(dir)+L"\\InkPaw.lnk";CoTaskMemFree(dir);
-        }
-    }
-    enum State{Missing,Enabled,Conflict};
-    State read()const{
-        if(link.empty())return Conflict;
-        if(GetFileAttributesW(link.c_str())==INVALID_FILE_ATTRIBUTES)
-            return GetLastError()==ERROR_FILE_NOT_FOUND?Missing:Conflict;
-        IShellLinkW* s=nullptr;IPersistFile* f=nullptr;
-        if(FAILED(CoCreateInstance(CLSID_ShellLink,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&s))))return Conflict;
-        wchar_t file[32768]{},args[1024]{},description[512]{};
-        bool ok=SUCCEEDED(s->QueryInterface(IID_PPV_ARGS(&f)))&&SUCCEEDED(f->Load(link.c_str(),STGM_READ))&&
-                s->GetPath(file,int(std::size(file)),nullptr,SLGP_RAWPATH)==S_OK&&RuleBook::same(file,exe)&&
-                SUCCEEDED(s->GetArguments(args,int(std::size(args))))&&!wcscmp(args,L"--quiet")&&
-                SUCCEEDED(s->GetDescription(description,int(std::size(description))))&&!wcscmp(description,L"墨爪 InkPaw");
-        if(f)f->Release();
-        s->Release();return ok?Enabled:Conflict;
-    }
-    bool change(bool on)const{
-        State state=read();
-        if(state==Conflict)return false;
-        if(on==(state==Enabled))return true;
-        if(!on)return DeleteFileW(link.c_str())!=FALSE;
-        IShellLinkW* s=nullptr;IPersistFile* f=nullptr;
-        if(FAILED(CoCreateInstance(CLSID_ShellLink,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&s))))return false;
-        bool ok=SUCCEEDED(s->SetPath(exe.c_str()))&&SUCCEEDED(s->SetArguments(L"--quiet"))&&
-                SUCCEEDED(s->SetDescription(L"墨爪 InkPaw"))&&SUCCEEDED(s->QueryInterface(IID_PPV_ARGS(&f)))&&
-                SUCCEEDED(f->Save(link.c_str(),TRUE));
-        if(f)f->Release();
-        s->Release();return ok;
-    }
-};
 struct Daily {
     HWND window=nullptr;
     void pointerNotice(const PointerFeedback& result){
@@ -86,6 +48,44 @@ struct Daily {
         }
         match(rules);
     }
+    LoginShortcut::State loginState=LoginShortcut::Conflict;
+    void showLogin(LoginShortcut::State state,bool live){
+        loginState=state;
+        bool moved=state==LoginShortcut::Moved;
+        check(IDC_AUTOSTART,moved||state==LoginShortcut::Enabled);
+        enable(IDC_AUTOSTART,state!=LoginShortcut::Conflict);
+        SetDlgItemTextW(window,IDC_AUTOSTART,moved?L"旧路径启动(&T)":L"登录时启动(&T)");
+        ShowWindow(GetDlgItem(window,IDC_LOGIN_FIX),moved?SW_SHOWNA:SW_HIDE);
+        if(!live)return;
+        if(moved)message(L"登录启动指向旧路径。选择修复，或取消勾选以移除。");
+        if(state==LoginShortcut::Conflict)message(L"无法确认快捷方式归属。请在 Windows 启动文件夹中检查。");
+    }
+    template<class AppType>
+    void editLogin(AppType& app,bool repair){
+        if(app.test||app.isolated){showLogin(LoginShortcut::Conflict,false);return;}
+        LoginShortcut shortcut;
+        auto entry=shortcut.inspect();
+        bool ok=false,cancelled=false;
+        if(loginState==entry.state&&entry.state==LoginShortcut::Moved){
+            app.hideLayers();app.editing=true;
+            ok=shortcut.review(entry,repair,[&](const std::wstring& old,const std::wstring& current){
+                std::wstring text=repair?L"将登录启动从以下旧路径改为当前程序？\n\n":L"移除以下旧路径的登录启动快捷方式？\n\n";
+                text+=old;
+                if(repair)text+=L"\n\n改为\n"+current;
+                text+=L"\n\n不会删除或移动程序文件。";
+                cancelled=MessageBoxW(window,text.c_str(),APP_NAME,MB_OKCANCEL|MB_ICONQUESTION|MB_DEFBUTTON2)!=IDOK;
+                return !cancelled;
+            });
+            app.editing=false;app.motion.resume(now(),vec(mousePoint()));app.nextFrame=0;
+        }else if(!repair&&entry.state==loginState)ok=shortcut.change(checked(IDC_AUTOSTART));
+        auto current=shortcut.read();
+        if(repair&&current!=LoginShortcut::Moved)SetFocus(GetDlgItem(window,IDC_AUTOSTART));
+        showLogin(current,true);
+        if(!cancelled){
+            if(!ok)message(L"未能更改登录启动。请检查权限或快捷方式是否变动。");
+            else message(current==LoginShortcut::Enabled?L"已设置从当前路径登录启动。":L"已移除登录启动快捷方式。");
+        }
+    }
     void populate(bool live,const Settings& config){
         // Enumerate visible apps only when the user explicitly opens this page.
         if(live)EnumWindows([](HWND w,LPARAM ptr)->BOOL{
@@ -101,14 +101,14 @@ struct Daily {
         select(IDC_BEHAVIOR,1);
         for(int i=0;i<petCatalog.size();++i)item(IDC_PET_PICK,CB_ADDSTRING,0,LPARAM(petNames[petCatalog[i]]));
         list(config.rules);
-        auto state=live?LoginShortcut{}.read():LoginShortcut::Conflict;
-        check(IDC_AUTOSTART,state==LoginShortcut::Enabled);enable(IDC_AUTOSTART,state!=LoginShortcut::Conflict);
-        if(live&&state==LoginShortcut::Conflict)message(L"启动快捷方式不可用或指向其他文件。请先在 Windows 启动文件夹检查。");
+        showLogin(live?LoginShortcut{}.read():LoginShortcut::Conflict,live);
     }
-    void sync(const Settings& config,const wchar_t* pause){
+    void sync(const Settings& config,const wchar_t* pause,const PetCapture& capture){
         if(!window)return;
         check(IDC_FULLSCREEN,config.rules.fullScreen);check(IDC_REDUCED,config.reduced);
         check(IDC_CONTRAST,config.contrast);
+        check(IDC_SCREENSHOT,config.excludePet);
+        SetDlgItemTextW(window,IDC_CAPTURE_NOTE,capture.note(config.pointerMode()));
         for(int i=0;i<petCatalog.size();++i)if(petCatalog[i]==config.pet)select(IDC_PET_PICK,i);
         SetDlgItemTextW(window,IDC_TOGGLE_PAUSE,pause);
     }
@@ -120,7 +120,7 @@ struct Daily {
             SetWindowLongPtrW(w,DWLP_USER,lp);
             auto& d=target->daily;d.window=w;
             d.populate(!target->isolated&&!target->test,target->config);
-            d.sync(target->config,target->pauseLabel());
+            d.sync(target->config,target->pauseLabel(),target->capture);
             d.pointerNotice(target->panel.restore);
             if(target->panel.saveReadOnly)d.message(L"配置只读，偏好更改仅在本次运行有效。");
             return TRUE;
@@ -160,13 +160,9 @@ struct Daily {
             if(cfg.reduced)app.panel.playing=false;
             app.changed();break;
         case IDC_CONTRAST:cfg.contrast=d.checked(IDC_CONTRAST);app.changed();break;
-        case IDC_AUTOSTART:{
-            if(app.test||app.isolated)break;
-            LoginShortcut shortcut;
-            if(!shortcut.change(d.checked(IDC_AUTOSTART)))d.message(L"未能更改登录启动，请检查启动文件夹的权限。");
-            else d.message(L"移动或删除本程序前，请先关闭登录时启动。");
-            d.check(IDC_AUTOSTART,shortcut.read()==LoginShortcut::Enabled);return TRUE;
-        }
+        case IDC_SCREENSHOT:app.setPetCapture(d.checked(IDC_SCREENSHOT));break;
+        case IDC_AUTOSTART:case IDC_LOGIN_FIX:
+            d.editLogin(app,LOWORD(wp)==IDC_LOGIN_FIX);return TRUE;
         case IDC_PET_PICK:{
             int index=d.choice(IDC_PET_PICK);
             if(HIWORD(wp)==CBN_SELCHANGE&&index>=0&&index<petCatalog.size())app.doPanel(Panel::Pet1+petCatalog[index]);

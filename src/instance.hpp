@@ -6,9 +6,12 @@ namespace ink {
 struct BuildIdentity {
     std::wstring version,filename;
     static BuildIdentity read(HANDLE process){
-        BuildIdentity result;
         wchar_t path[32768];DWORD n=std::size(path);
         if(!QueryFullProcessImageNameW(process,0,path,&n))return {};
+        return fromPath(path);
+    }
+    static BuildIdentity fromPath(const wchar_t* path){
+        BuildIdentity result;
         DWORD dummy=0,bytes=GetFileVersionInfoSizeW(path,&dummy);
         if(!bytes)return {};
         std::vector<BYTE> block(bytes);

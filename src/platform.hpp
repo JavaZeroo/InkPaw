@@ -74,7 +74,7 @@ inline HICON appIcon(int side){
 struct Settings {
     int pet=Ink,size=68,rate=0,mode=1,rest=12,iris=0,hotkey=1,response=1,maxSpeed=autoFollow;
     bool outline=true,shadow=true,sound=true,shake=true,volume=true,avoidText=true,keyFx=true,roll=true;
-    bool precision=false,fadeText=true,sleepLook=true;
+    bool precision=false,fadeText=true,sleepLook=true,excludePet=false;
     RuleBook rules;
     bool mail=false,reduced=false,contrast=false;
     MailTheme theme;
@@ -184,6 +184,7 @@ struct Settings {
         roll=get(L"Roll",1)!=0;
         precision=get(L"Precision",0)!=0;
         fadeText=get(L"FadeText",1)!=0;sleepLook=get(L"SleepLook",1)!=0;
+        excludePet=get(L"ExcludePet",0)==1;
         rules.fullScreen=get(L"HideFullScreen",0)!=0;
         rules.load(path.c_str());
         mail=get(L"Mail",0)!=0;reduced=get(L"Reduced",0)!=0;contrast=get(L"Contrast",0)!=0;
@@ -203,10 +204,10 @@ struct Settings {
             "[InkPaw]\r\nSchemaVersion=%d\r\nPet=%d\r\nSize=%d\r\nRate=%d\r\nMarker=%d\r\nSleep=%d\r\nEyes=%d\r\n"
             "Outline=%d\r\nShadow=%d\r\nSound=%d\r\nShake=%d\r\nVolume=%d\r\nHotkey=%d\r\nAvoidText=%d\r\nResponse=%d\r\nShortcuts=%d\r\nMaxSpeed=%d\r\nRoll=%d\r\n"
             "Precision=%d\r\nFadeText=%d\r\nSleepLook=%d\r\nDisabledKeys=%d\r\nDotSize=%d\r\nDotColor=%d\r\nPawSize=%d\r\nPawColor=%d\r\n"
-            "HideFullScreen=%d\r\nMail=%d\r\nReduced=%d\r\nContrast=%d\r\n",
+            "HideFullScreen=%d\r\nMail=%d\r\nReduced=%d\r\nContrast=%d\r\nExcludePet=%d\r\n",
             schema,int(pet==LocalPet?lastBuiltin:releasePet(pet)),size,rate,mode,rest,iris,int(outline),int(shadow),int(sound),int(shake),int(volume),hotkey,int(avoidText),response,int(keyFx),maxSpeed,int(roll),
             int(precision),int(fadeText),int(sleepLook),disabledKeys,dot.size,dot.color,paw.size,paw.color,
-            int(rules.fullScreen),int(mail),int(reduced),int(contrast));
+            int(rules.fullScreen),int(mail),int(reduced),int(contrast),int(excludePet));
         if(n<=0||size_t(n)>=sizeof(data))return false;
         const std::string payload=std::string(data,size_t(n))+rules.serialize();
         std::wstring tmp=path+L".new";

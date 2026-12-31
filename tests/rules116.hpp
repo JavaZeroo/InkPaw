@@ -148,13 +148,13 @@ static int testRules116(){
     CHECK(lock!=INVALID_HANDLE_VALUE);
     Settings state=Settings::firstUse();CHECK(state.startup(file)==Settings::Load::ReadOnly);
     CloseHandle(lock);CHECK(state.startup(file)==Settings::Load::Migrate&&state.pet==1&&state.mode==2);
-    cfg.ruleMode=2;CHECK(cfg.save(file));
+    cfg.ruleMode=2;cfg.excludePet=true;CHECK(cfg.save(file));
     Settings loaded=Settings::firstUse();CHECK(loaded.startup(file)==Settings::Load::Current);
-    CHECK(loaded.ruleMode==-1&&loaded.mail&&loaded.contrast&&loaded.reduced&&loaded.rules.fullScreen);
+    CHECK(loaded.ruleMode==-1&&loaded.excludePet&&loaded.mail&&loaded.contrast&&loaded.reduced&&loaded.rules.fullScreen);
     CHECK(loaded.rules.serialize()==rules.serialize()&&loaded.rules.find(L"画板 & DEMO.exe")==0);
     auto backup=Settings::snapshot(file);
     loaded=Settings::firstUse();loaded.load(backup);
-    CHECK(loaded.pet==1&&loaded.mode==2&&!loaded.rules.enabled()&&!loaded.reduced&&!loaded.mail);
+    CHECK(loaded.pet==1&&loaded.mode==2&&!loaded.excludePet&&!loaded.rules.enabled()&&!loaded.reduced&&!loaded.mail);
     DeleteFileW(file);DeleteFileW(backup.c_str());
     CHECK(state.startup(file)==Settings::Load::Missing);
     // Exercise the shell link APIs only inside the temporary build folder.

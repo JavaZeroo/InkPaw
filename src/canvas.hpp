@@ -137,9 +137,33 @@ struct Canvas {
     void mark(V p,float r){
         V a=pix(p);dirty.merge(bound(a.x,a.y,r*scale+pad,r*scale+pad));
     }
+#ifdef INKPAW_COMPARE_CANVAS
+    static inline bool forceBaseline=false;
+#endif
+    static bool supportsWide(){
+#ifdef INKPAW_COMPARE_CANVAS
+        if(forceBaseline)return false;
+#endif
+#if defined(__GNUC__) && defined(__x86_64__) && !defined(__clang__)
+        return __builtin_cpu_supports("avx2");
+#else
+        return false;
+#endif
+    }
+#if defined(__GNUC__) && defined(__x86_64__) && !defined(__clang__)
+    // Win64 callers guarantee 16-byte stack alignment. Realign locally for
+    // 256-bit spill slots. Keep FMA disabled to match the baseline rounding.
+    __attribute__((target("avx2,no-fma"),noinline,force_align_arg_pointer))
+    void wideBone(V a,V b,float ra,float rb,float k){
+        capsule<true>(a,b,ra,rb,pad,[&](int i,float d){part[i]=join(part[i],d,k);});
+    }
+#endif
     void bone(V a,V b,float ra,float rb,float softness=1.8f){
         mark(a,ra);mark(b,rb);
         float k=std::max(.03f,softness*scale);
+#if defined(__GNUC__) && defined(__x86_64__) && !defined(__clang__)
+        if(supportsWide())return wideBone(a,b,ra,rb,k);
+#endif
         capsule<true>(a,b,ra,rb,pad,[&](int i,float d){part[i]=join(part[i],d,k);});
     }
     void bead(V p,float r,float k=2){bone(p,p,r,r,k);}

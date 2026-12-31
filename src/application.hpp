@@ -27,6 +27,7 @@ struct App {
     WorkPolicy policy;
     double returnAt=-1;
     Layer pet;
+    PetCapture capture;
     Marker mark;
     PointerCue cue;
     PointerGuard guard;
@@ -63,6 +64,7 @@ struct App {
         if(on)blocked|=reason;
         else blocked&=~reason;
         if(!blocked){
+            refreshCapture();
             redisplay=true;uiDue=0;
             panel.last=panel.game.last=now();
             watch.next=0;
@@ -155,6 +157,7 @@ struct App {
         }else{
             config.sound=false;config.hotkey=false;
         }
+        refreshCapture();
         updateContrast();
         if(config.reduced)panel.playing=false;
         if(show||!notified)showPanel();
@@ -351,9 +354,21 @@ struct App {
         ShowWindow(daily.window,SW_SHOWNORMAL);
         SetForegroundWindow(daily.window);
     }
+    void refreshCapture(){
+        if(!pet.window||(!config.excludePet&&capture.state==PetCapture::Normal))return;
+        capture.set(pet.window,config.excludePet);
+        daily.sync(config,pauseLabel(),capture);
+    }
+    void setPetCapture(bool enabled){
+        if(capture.set(pet.window,enabled)){
+            config.excludePet=enabled;queueWrite(now());
+        }
+        // No input reset, pointer visibility change or animation restart.
+        daily.sync(config,pauseLabel(),capture);
+    }
     void changed(bool persist=true,bool restoring=false){
         if(persist)queueWrite(now());
-        daily.sync(config,pauseLabel());
+        daily.sync(config,pauseLabel(),capture);
         if((!config.sound||config.precise())&&!isolated&&!test)audio.stop();
         if(!config.reactions()||!config.allows(keys.action))keys={};
         if(!config.reactions())shortcutKeys={};
@@ -596,6 +611,7 @@ struct App {
             case P::Reset:{
                 bool was=suspended();auto installed=config.theme;
                 config=Settings::firstUse();config.theme=installed;policy={};watch={};
+                refreshCapture();
                 guard.retry();
                 if(daily.window)daily.list(config.rules);
                 bindKey();applyPolicy(was);pref=true;break;
@@ -879,7 +895,9 @@ struct App {
             return 0;
         }
         case WM_DEVICECHANGE:checkAudio=now()+.8;return 0;
-        case WM_DISPLAYCHANGE:case WM_SETTINGCHANGE:updateContrast();redisplay=true;nextFrame=0;break;
+        case WM_DISPLAYCHANGE:case WM_DWMCOMPOSITIONCHANGED:
+            refreshCapture();updateContrast();redisplay=true;nextFrame=0;break;
+        case WM_SETTINGCHANGE:updateContrast();redisplay=true;nextFrame=0;break;
         case WM_WTSSESSION_CHANGE:
             if(wp==WTS_SESSION_LOCK||wp==WTS_SESSION_UNLOCK)systemPause(Locked,wp==WTS_SESSION_LOCK);
             if(wp==WTS_CONSOLE_DISCONNECT||wp==WTS_REMOTE_DISCONNECT)systemPause(Disconnected,true);

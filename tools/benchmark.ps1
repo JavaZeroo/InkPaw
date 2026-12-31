@@ -5,6 +5,7 @@ param(
     [ValidateRange(1,10)][int]$Rounds=1,
     [ValidateSet('system','dot','paw','all')][string]$Marker='paw',
     [ValidateRange(30,540)][int]$Hz=120,
+    [switch]$RequireRun,
     [ValidateRange(32,432)][int]$Pixels=84,
     [ValidateRange(100,500)][int]$ScalePercent=100,
     [string]$OutputRoot=(Join-Path $PSScriptRoot '..\build\perf117')
@@ -27,7 +28,7 @@ $count=if ($mode -eq -1) {3*$Rounds} else {$Rounds}
 $summary=[ordered]@{
     State='incomplete'; Version=$binary.VersionInfo.ProductVersion
     SHA256=(Get-FileHash -Algorithm SHA256 -LiteralPath $binary.FullName).Hash
-    SecondsPerRun=$Seconds; ExpectedRuns=$count; ValidRuns=0
+    SecondsPerRun=$Seconds; ExpectedRuns=$count; ValidRuns=0; CoveredRuns=0; RequireRun=[bool]$RequireRun
     TargetHz=$Hz; Pixels=$Pixels; SimulatedScalePercent=$ScalePercent; Mode=$Marker
 }
 Write-Host "Private benchmark reports: $dir"
@@ -37,7 +38,8 @@ try {
     & g++ -std=c++17 -O2 -static -s -municode $src -o $driver -luser32
     if ($LASTEXITCODE) { throw 'Desktop benchmark driver build failed.' }
     $values=[ordered]@{}
-    & $driver $binary.FullName $Seconds $Rounds $Hz $Pixels $ScalePercent $mode | ForEach-Object {
+    $sustained=[int][bool]$RequireRun
+    & $driver $binary.FullName $Seconds $Rounds $Hz $Pixels $ScalePercent $mode $sustained | ForEach-Object {
         $line=$_
         Write-Host $line
         Add-Content -LiteralPath $log -Value $line -Encoding ascii
@@ -51,6 +53,7 @@ try {
             if ($values.valid -eq '1') {
                 [pscustomobject]$values | Export-Csv @csvOptions -Append -LiteralPath $csv -Encoding utf8
                 $summary.ValidRuns++
+                if ($values.runCoverage -eq 'covered' -and [int]$values.runCycles -ge 2) { $summary.CoveredRuns++ }
             }
             $values.Clear()
         }
@@ -59,6 +62,12 @@ try {
     if ($LASTEXITCODE -ne 0 -or $summary.ValidRuns -ne $count) { throw 'Missing or invalid benchmark runs.' }
     if ($summary.SHA256 -ne (Get-FileHash -LiteralPath $binary.FullName -Algorithm SHA256).Hash) {
         throw 'The tested program changed during the benchmark.'
+    }
+    if ($RequireRun -and $summary.CoveredRuns -ne $count) {
+        throw 'Insufficient consecutive gait cycles or paw contacts. See rounds.csv for coverage.'
+    }
+    if ($summary.CoveredRuns -ne $count) {
+        Write-Warning 'Some samples did not demonstrate two consecutive gait cycles. Use -RequireRun for the virtual straightaway.'
     }
     $summary.State=if ($Seconds -eq 600) { 'complete' } else { 'short' }
 } catch {

@@ -61,7 +61,7 @@ static int execute(int argc,wchar_t** argv){
             app.config.pet=Ink;
             app.config.mode=argc>=7?std::clamp(_wtoi(argv[6]),0,2):0;
             if(argc>=8)app.monitor.dpi=std::clamp(_wtoi(argv[7]),100,500)/100.f;
-            code=benchmark(app,hz,px,duration);
+            code=benchmark(app,hz,px,duration,argc>=6&&!wcscmp(argv[5],L"run"));
         }else{
             if(extension)app.doPanel(Panel::Pet1+LocalPet);
             app.panel.refresh=app.monitor.hz;app.run();
