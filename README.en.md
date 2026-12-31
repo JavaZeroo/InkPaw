@@ -2,13 +2,25 @@
 
 A tiny desktop pet that follows your cursor, pats the spot you click and steps aside when you type.
 
-[**Download InkPaw.exe · v1.19.0**](https://github.com/JavaZeroo/InkPaw/releases/download/v1.19.0/InkPaw.exe) · [v1.19.0 release notes](https://github.com/JavaZeroo/InkPaw/releases/tag/v1.19.0) · [简体中文](README.md)
+[**Download InkPaw.exe · v1.20.0**](https://github.com/JavaZeroo/InkPaw/releases/download/v1.20.0/InkPaw.exe) · [v1.20.0 release notes](https://github.com/JavaZeroo/InkPaw/releases/tag/v1.20.0) · [简体中文](README.md)
 
-![In v1.19.0, the cat with a sea blue satchel walks, drags the pointer, taps a click, then stamps and delivers a letter on copy and paste](docs/media/mail-carrier.gif)
+![In 1.20 the black cat with a sea blue satchel chases the paw marker, comes to a stop, taps and runs back](docs/media/mail-carrier.gif)
 
 **Windows 10 and 11 · x64 · Simplified Chinese interface**
 
 InkPaw runs offline as a single Windows executable.
+
+## Run, stop and tap in 1.20
+
+Sweep the paw marker across your desktop, pause, click, then reverse. The banner uses the desktop follower and renderer with a fixed camera so you can watch each landing. InkPaw now accelerates contour drawing on AVX2-capable processors and keeps the generic path on other devices. The speed cap and gait are unchanged.
+
+- **Leave the pet out of supported captures.** Under **偏好设置 → 应用规则与辅助功能**, enable **截图时排除桌面宠物**. This experimental option is off by default. It requests exclusion of the pet window on Windows 10 version 2004 and later. Preview the receiver's view first. In pet-only mode, restore the system pointer to show your click location. Use presentation mode to hide the pet if needed.
+- **Check pointer recovery.** If Windows has yet to confirm recovery, choose **重试恢复指针** in the tray menu, the F1 guide or the accessibility dialog. A read-only settings warning no longer replaces the result.
+- **Repair a moved startup shortcut.** If **旧路径启动** appears, choose **修复…** and confirm both paths, or clear the checkbox and confirm removal. InkPaw leaves unrecognized shortcuts alone.
+
+**Large-pet benchmark.** At 416 physical pixels with a paw marker and a 120 Hz target, median per-run P95 frame work fell from 5.43 ms to 4.96 ms over four runs per version on the same Windows 11 PC. Submission intervals stayed about the same.
+
+[1.20 motion, performance and compatibility results](docs/validation-1.20.md) · [Release notes](docs/releases/v1.20.0.md)
 
 ## Try on the satchel in 1.19
 
@@ -21,7 +33,7 @@ Open **外观 → 试穿邮差装扮**. Press <kbd>←</kbd> or <kbd>→</kbd> t
 - **See the active app rule.** Check the bottom left of settings or the tray menu. Temporarily change modes and switch back with the same button.
 - **Pause when the display turns off.** Windows session notifications stop the pet and the settings preview. Waking the display preserves a manual pause. If you were holding a mouse button, InkPaw waits for its release before animating another press on that button.
 
-[1.19 validation notes](docs/validation-1.19.md) · [Release notes](docs/releases/v1.19.0.md)
+[1.19 validation notes](docs/validation-1.19.md) · [1.19 release notes](docs/releases/v1.19.0.md)
 
 <details>
 <summary>Earlier updates to typing, monitor changes and pointer recovery</summary>
@@ -59,10 +71,10 @@ Double-click `InkPaw.exe`. On first launch, the black cat follows the standard W
 
 Closing settings leaves InkPaw in the system tray. Press <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>P</kbd> to pause or resume. Right-click the tray icon to restore the Windows pointer (**恢复系统指针**) or quit (**退出墨爪**).
 
-**Verify your download.** The EXE has no Windows publisher signature. You can [verify its build provenance](docs/signing.md) with GitHub CLI. In PowerShell, run `Get-FileHash .\InkPaw.exe -Algorithm SHA256` and compare the result with the SHA-256 for [v1.19.0](https://github.com/JavaZeroo/InkPaw/releases/tag/v1.19.0) below.
+**Verify your download.** The EXE has no Windows publisher signature. You can [verify its build provenance](docs/signing.md) with GitHub CLI. In PowerShell, run `Get-FileHash .\InkPaw.exe -Algorithm SHA256` and compare the result with the SHA-256 for [v1.20.0](https://github.com/JavaZeroo/InkPaw/releases/tag/v1.20.0) below.
 
 ```text
-ea47d16816e3b6d545540babb4f1c0d1e53d3244869d6e507b8e53636c3525ef
+10755091541b9d3f86025651c7c092049de1edef3a21a227a69b297fdefc9cdd
 ```
 
 ## Foot placement in 1.17.0

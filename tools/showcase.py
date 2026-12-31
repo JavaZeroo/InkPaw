@@ -12,6 +12,7 @@ from pathlib import Path
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--compare", type=Path)
+parser.add_argument("--hero-only", action="store_true", help="render only the 1.20 chase banner")
 args = parser.parse_args()
 ffmpeg = os.getenv("FFMPEG", "ffmpeg")
 work = Path("build/showcase-117")
@@ -39,8 +40,11 @@ current = work / "current.exe"
 sp.run(["g++", *flags, "-Isrc", "tools/showcase.cpp", "-o", current, *libs], check=True)
 palette = ("split[image][copy];[copy]palettegen=stats_mode=full[pal];"
            "[image][pal]paletteuse=dither=none:diff_mode=rectangle")
-for i, name in enumerate(["mail-carrier", "dragging", "typing", "shortcuts"]):
-    encode(current, i, "1088x320" if i == 0 else "384x268", 30, media / (name + ".gif"),
+encode(current, 0, "1088x344", 40, media / "mail-carrier.gif", ["-vf", palette, "-loop", "0"])
+if args.hero_only:
+    sys.exit(0)
+for i, name in enumerate(["dragging", "typing", "shortcuts"], start=1):
+    encode(current, i, "384x268", 30, media / (name + ".gif"),
            ["-vf", palette, "-loop", "0"])
 encode(current, 4, "1080x190", 1, media / "pets.png", ["-frames:v", "1", "-vf", "format=rgb24"])
 

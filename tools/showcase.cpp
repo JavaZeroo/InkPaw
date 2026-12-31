@@ -1,6 +1,7 @@
 // Render the same engine that runs on the desktop, with scripted input only.
 // No screen capture, clipboard access, input injection or user settings.
 #include "application.hpp"
+#include "run-coverage.hpp"
 #include <cstdio>
 #include <fcntl.h>
 #include <io.h>
@@ -19,13 +20,36 @@ constexpr KeyFrame shortcuts[]={
     {216,Shortcut::Paste,L"Ctrl + V"},{308,Shortcut::Save,L"Ctrl + S"}
 };
 
-constexpr int seal=611,deliver=747;
+// One leg of the journey lasts 2.5 s. Only the mouse is choreographed.
+// The desktop follower handles the turn, stride changes, brake and tap.
+constexpr int legTicks=240,departure=20,arrival=136,tap=185;
+float travel(int tick,int duration,int ramp){
+    float x=std::clamp(float(tick),0.f,float(duration));
+    float edge=std::min(x,duration-x);
+    float easeIn=edge<ramp?edge*edge/(2*ramp):edge-ramp*.5f;
+    float u=easeIn/(duration-ramp);
+    return x<duration*.5f?u:1-u;
+}
 struct Story {
     App app;
     V origin{960,600},pointer{},center{};
     Pose pose;
     float size=84;
     int tick=-84;
+    RunCoverage legs[2];
+    std::array<V,4> firstLanding{};
+    bool checkLoop(V pos,float renderedSize,bool first){
+        // This clip begins and ends at rest. Check the actual exported
+        // frames, including the join where the GIF player wraps to frame 0.
+        Rig rig(pose,Ink);
+        for(auto& leg:rig.feet){
+            int i=(leg.front?0:2)+int(leg.side<0);
+            V toe=pos+rig.screen(leg.pad)*(renderedSize/56.f);
+            if(first)firstLanding[i]=toe;
+            else if((toe-firstLanding[i]).len()>.0025f)return false;
+        }
+        return true;
+    }
     void reset(Pet kind,float heading,V start={960,600}){
         origin=pointer=start;
         app.test=true;
@@ -44,34 +68,22 @@ struct Story {
                 if(f==at||f==at+9)app.mouseButton(t,1,f==at,pointer);
             };
             RECT field{};
-            if(scene==0||scene==1){
-                // Ramp into a steady pull with one-pixel mouse reports.
-                // Keep the camera still, including while the pet brakes.
-                const float start=24,finish=scene==0?308:265,edge=24;
-                float x=std::clamp(f-start,0.f,finish-start);
-                float u=x<edge?x*x/(2*edge):x-edge/2;
-                if(x>finish-start-edge){
-                    float remaining=finish-start-x;
-                    u=finish-start-edge-remaining*remaining/(2*edge);
-                }
-                float pull=u/(finish-start-edge);
-                if(scene==0){
-                    // Release, pat, settle, stamp and deliver before returning.
-                    float back=sm(887,1013,float(f)),approach=sm(1012,1087,float(f));
-                    pointer=origin+vec(point({153*pull-200*back+47*approach,
-                                              -10*pull-7*back+17*approach}));
-                    click(358);
-                    if(f==seal)app.react(Shortcut::Copy,t,false);
-                    if(f==deliver)app.react(Shortcut::Paste,t,false);
-                }
-                else{
-                    // Loop around the landing spot so the next pass starts
-                    // with a short, forward approach to the gripped dot.
-                    float back=sm(finish+64,finish+166,float(f));
-                    float approach=sm(finish+174,finish+237,float(f));
-                    pointer=origin+vec(point({138*pull-191*back+53*approach,
-                                              9*(pull-back)-26*(back-approach)}));
-                }
+            if(scene==0){
+                // Repeat the same random stride sequence at rest on each
+                // GIF loop. Within the run the normal variation is intact.
+                if(!f)app.follow.steps.seed=111;
+                float u=travel(f%legTicks-departure,arrival-departure,20);
+                if(f>=legTicks)u=1-u;
+                pointer=origin+vec(point({586*u,0}));
+                click(tap);click(legTicks+tap);
+            }else if(scene==1){
+                // Slow one-pixel drag, then loop back around the landing spot.
+                constexpr int finish=265;
+                float pull=travel(f-24,finish-24,24);
+                float back=sm(finish+64,finish+166,float(f));
+                float approach=sm(finish+174,finish+237,float(f));
+                pointer=origin+vec(point({138*pull-191*back+53*approach,
+                                          9*(pull-back)-26*(back-approach)}));
                 if(f==24||f==finish+16)app.mouseButton(t,1,f==24,pointer);
             }else if(scene==2){
                 // Two upward IME selections on a synthetic bottom field.
@@ -97,6 +109,7 @@ struct Story {
             float zoom=1;
             center=app.advancePet(t,pointer,84,zoom,false,field,pose);
             size=84*zoom*app.space.renderScale;
+            if(scene==0&&tick>=period)legs[f/legTicks].observe(pose);
         }
     }
 };
@@ -117,29 +130,12 @@ struct Film {
         Painter g(background.dc,1);
         g.g.Clear(Painter::rgb(paper));
         if(id==0){
-            story.reset(Ink,1.42f);
+            story.reset(Ink,-pi*.5f,{660,600});
             story.app.config.mail=true;
             story.app.config.theme=sea;
+            story.app.config.mode=2;
             story.app.config.rest=12;
-            constexpr Color pine=0x133f39,honey=0xffce78;
-            g.g.Clear(Painter::rgb(pine));
-            g.disk(1012,159,514,0xffefcd);
-            for(int i=0;i<17;i++)for(int j=0;j<9;j++){
-                float x=522+34*i,y=24+34*j;
-                if((V{x,y}-V{1012,159}).len()<498)g.disk(x,y,1.55f,0xf0dba9);
-            }
-            g.spark(577,62,16,accent);g.spark(601,47,7,accent);
-            g.spark(1018,271,17,green);g.spark(1042,251,8,green);
-            g.fill({61,50,47,32},cream,5);
-            g.line(62,54,84,70,pine,2.5f);g.line(84,70,107,54,pine,2.5f);
-            g.disk(84,70,5.7f,0xe56b49);
-            g.label(L"SEA POST",{122,41,210,50},22,cream,true);
-            g.fill({355,46,108,39},honey,19.5f);
-            g.label(L"v1.19.0",{355,45,108,39},20,pine,true,1);
-            g.label(L"墨爪",{47,86,185,111},77,cream,true);
-            g.label(L"InkPaw",{220,92,331,105},67,honey,true);
-            g.line(198,241,233,241,honey,3);
-            g.line(224,234,233,241,honey,3);g.line(224,248,233,241,honey,3);
+            trail(g);
         }else if(id==1){
             story.reset(Brown,pi*.5f);
             for(int x=18;x<w;x+=30)for(int y=16;y<h;y+=30)g.disk(x,y,1.35f,0xdddcca);
@@ -167,6 +163,80 @@ struct Film {
         }else return false;
         return true;
     }
+    // A fixed backdrop keeps movement relative to the ground easy to see.
+    void trail(Painter& g){
+        constexpr Color sky=0xfff5de,pine=0x133f39,orange=0xf79d55;
+        g.g.Clear(Painter::rgb(sky));
+        g.disk(658,133,54,0xffc777);
+        auto cloud=[&](float x,float y,float k){
+            g.disk(x,y,15*k,cream);g.disk(x+20*k,y-5*k,20*k,cream);
+            g.disk(x+45*k,y,12*k,cream);g.fill({x-24*k,y,91*k,14*k},cream,9*k);
+        };
+        cloud(444,125,.93f);cloud(555,98,.64f);cloud(743,138,.89f);
+        for(float x:{548.f,577.f,614.f}){
+            float y=x==577?52:66;
+            g.line(x-7,y-4,x,y,0x347c70,2.3f);
+            g.line(x,y,x+7,y-4,0x347c70,2.3f);
+        }
+        auto hill=[&](float x,float y,float rx,float ry,Color col){
+            gd::SolidBrush paint(Painter::rgb(col));g.g.FillEllipse(&paint,x-rx,y,2*rx,2*ry);
+        };
+        hill(90,109,297,133,0xc8ded0);hill(545,148,430,107,0xc8ded0);
+        hill(944,102,336,147,0xc8ded0);
+        hill(295,145,275,105,0x90bfa7);hill(780,167,286,117,0x90bfa7);
+        hill(1040,135,164,114,0x90bfa7);
+        auto tree=[&](float x,float y,float k,Color c){
+            g.line(x,y,x,y-54*k,c,4*k);
+            for(int j=0;j<3;j++){
+                float d=(16-j*3)*k,base=y-(12+j*14)*k;
+                g.tri({x-d,base},{x+d,base},{x,base-25*k},c);
+            }
+        };
+        for(float x:{23.f,55.f,89.f,349.f,369.f,814.f,834.f,988.f,1021.f,1062.f})
+            tree(x,204,.51f+.95f*std::abs(x-540)/540,0x55977e);
+        hill(25,179,297,64,0x377a68);hill(900,197,463,71,0x55977e);
+        hill(1062,167,226,77,0x377a68);
+        for(float x:{25.f,36.f,72.f,255.f,654.f,849.f,902.f,1023.f,1051.f}){
+            float y=204+5*std::sin(x);
+            g.disk(x,y,3,0xffce75);g.line(x+6,y+3,x+9,y-2,0xc7e4b9,2);
+        }
+        g.fill({0,215,1088,129},0xfff4db);
+        g.fill({0,215,1088,7},0xf7dca8);
+        for(int i=0;i<20;i++){
+            float x=24+i*55,y=297+std::sin(i*5.f)*6;
+            g.line(x,y,x+12+5*std::cos(float(i)),y,0xeed4a2,3);
+        }
+        g.fill({0,320,1088,24},0x84b59b);
+        g.fill({0,325,1088,19},pine);
+        for(float x:{31.f,60.f,420.f,441.f,949.f,1028.f,1047.f}){
+            g.line(x,324,x-4,314,pine,3);g.line(x,324,x+6,318,pine,3);
+        }
+        for(float x:{49.f,431.f,1016.f}){
+            g.line(x,324,x,308,pine,3);
+            for(int i=0;i<5;i++)g.disk(x+5*std::cos(tau*i/5),306+5*std::sin(tau*i/5),4,orange);
+            g.disk(x,306,3,cream);
+        }
+        g.fill({42,39,52,35},pine,6);
+        g.line(45,44,68,59,cream,2.5f);g.line(68,59,91,44,cream,2.5f);
+        g.disk(68,58,6,orange);
+        g.label(L"墨爪",{104,18,138,75},48,pine,true);
+        g.label(L"InkPaw",{217,18,238,75},45,pine,true);
+        g.fill({416,40,96,34},0xffd18c,17);
+        g.label(L"v1.20.0",{416,39,96,34},18,pine,true,1);
+    }
+    void trailAction(int tick){
+        Painter g(frame.dc,1);
+        constexpr Color pine=0x133f39;
+        int f=tick%legTicks;
+        // These cues show the input. The pet brakes under its own inertia.
+        int active=f>=tap&&f<tap+38?2:f>=departure&&f<arrival?0:1;
+        const wchar_t* actions[]={L"RUN",L"STOP",L"TAP"};
+        for(int i=0;i<3;++i){
+            float x=788+86*i;
+            if(i==active)g.fill({x,37,80,39},pine,19.5f);
+            g.label(actions[i],{x,36,80,39},19,i==active?cream:pine,true,1);
+        }
+    }
     void over(const Surface& src,V where){
         BLENDFUNCTION blend{AC_SRC_OVER,0,255,AC_SRC_ALPHA};
         GdiAlphaBlend(frame.dc,rnd(where.x)-src.width/2,rnd(where.y)-src.height/2,
@@ -179,7 +249,7 @@ struct Film {
         story.app.artist.paint(pet.pixels,pet.width,pet.height,size,local,pose,style);
         over(pet,location);
     }
-    bool output(int scene,int f,int period){
+    bool output(int scene,int f,int period,bool last){
         BitBlt(frame.dc,0,0,w,h,background.dc,0,0,SRCCOPY);
         if(scene==4||scene==5){
             for(int i=0;i<PetCount;++i){
@@ -212,19 +282,9 @@ struct Film {
             // Prime the loop with one copy of the actual input, so the
             // first frame inherits the final heading and settled feet.
             story.advance(scene,period+f,period);
-            V base{700,236};
-            float scale=1.75f;
-            if(scene==0){
-                Painter g(frame.dc,1);
-                auto key=[&](float x,const wchar_t* label,int tick){
-                    bool active=f>=tick&&f<tick+97;
-                    float y=218+3*(sm(tick,tick+7,f)-sm(tick+17,tick+24,f));
-                    g.fill({x,y,116,46},active?0xffce78:0x20574f,11,active?0xffce78:0x6c9785,2);
-                    g.label(label,{x,y-1,116,46},22,active?dark:cream,true,1);
-                };
-                key(61,L"Ctrl + C",seal);key(254,L"Ctrl + V",deliver);
-                g.spark(427,240,13,accent);g.spark(446,225,6,accent);
-            }
+            V base{141,257};
+            float scale=1.375f;
+            if(scene==0)trailAction(f);
             if(scene==1){scale=1.18f;base={118,182};}
             if(scene==2){
                 scale=.76f;base={96,233};
@@ -261,12 +321,15 @@ struct Film {
             }
             V pos=base+(story.center-story.origin)*scale;
             V hot=base+(story.pointer-story.origin)*scale;
+            if(scene==0&&(f==0||last)&&!story.checkLoop(pos,story.size*scale,f==0))return false;
             drawPet(pos,story.size*scale,story.pose,story.app.config.style());
             if(scene!=2&&scene!=3){
                 auto& cue=story.app.cue;
-                int n=2*rnd(14*scale)+1;
+                int mode=story.app.config.mode;
+                auto style=story.app.config.marker(mode);
+                int n=Marker::diameter(scale,style);
                 if(!marker.resize(n,n))return false;
-                Marker::raster(dot,marker.pixels,n,scale,1,cue.down,255,cue.pulse);
+                Marker::raster(dot,marker.pixels,n,scale,mode,cue.down,255,cue.pulse,style);
                 over(marker,hot);
             }
         }
@@ -318,13 +381,16 @@ int tryOn(bool still){
 int render(int scene){
     if(scene==6||scene==7)return tryOn(scene==7);
     // scene, width, height, frame count and simulation ticks per frame.
-    constexpr int clips[][5]={{0,1088,320,286,4},{1,384,268,129,4},{2,384,268,158,4},
+    constexpr int clips[][5]={{0,1088,344,2*legTicks/3,3},{1,384,268,129,4},{2,384,268,158,4},
                               {3,384,268,108,4},{4,1080,190,1,1},{5,1080,190,144,5}};
     if(scene<0||scene>=int(std::size(clips)))return 2;
     const auto& c=clips[scene];
     Film film;
     if(!film.setup(scene,c[1],c[2]))return 3;
-    for(int i=0;i<c[3];++i)if(!film.output(scene,i*c[4],c[3]*c[4]))return 4;
+    for(int i=0;i<c[3];++i)if(!film.output(scene,i*c[4],c[3]*c[4],i+1==c[3]))return 4;
+    if(scene==0){
+        for(auto& leg:film.story.legs)if(!leg.covered())return 5;
+    }
     return 0;
 }
 }

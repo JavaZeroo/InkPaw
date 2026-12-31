@@ -1,10 +1,10 @@
 <p align="center">
-  <img src="docs/media/mail-carrier.gif" width="100%" alt="墨爪 InkPaw 1.19.0 · 黑猫背上海蓝邮包，拖动、拍爪，复制时盖章，粘贴时投递" />
+  <img src="docs/media/mail-carrier.gif" width="100%" alt="墨爪 InkPaw 1.20.0 · 挎着海蓝邮包的黑猫追上爪印，收步拍爪，转身跑回" />
 </p>
 
 <p align="center">
-  <strong><a href="https://github.com/JavaZeroo/InkPaw/releases/download/v1.19.0/InkPaw.exe">下载 InkPaw.exe · v1.19.0</a></strong>
-  &nbsp; · &nbsp; <a href="https://github.com/JavaZeroo/InkPaw/releases/tag/v1.19.0">发布说明与校验值</a>
+  <strong><a href="https://github.com/JavaZeroo/InkPaw/releases/download/v1.20.0/InkPaw.exe">下载 InkPaw.exe · v1.20.0</a></strong>
+  &nbsp; · &nbsp; <a href="https://github.com/JavaZeroo/InkPaw/releases/tag/v1.20.0">发布说明与校验值</a>
   &nbsp; · &nbsp; <a href="使用说明.txt">使用说明</a>
   &nbsp; · &nbsp; <a href="README.en.md">English</a>
 </p>
@@ -18,6 +18,18 @@
 | ![小棕狗用前爪按着金色圆点，后腿交替迈步](docs/media/dragging.gif) | ![黑猫让开屏底的模拟候选栏，选词后再回来](docs/media/typing.gif) | ![橘猫复制一张纸条，连续粘贴两次，再收进文件夹](docs/media/shortcuts.gif) |
 | 前爪抓住，后脚轮流蹬地 | 连续选词时留在框外 | 连续粘贴，第二次拍得更快 |
 
+## 1.20 · 跑起来，停得稳
+
+试试把爪印从屏幕一侧划到另一侧，停住，点一下，再反向划回来。上方动图用桌面版的跟随和绘制代码生成，镜头固定，方便看清黑猫什么时候抬脚、落地和拍爪。支持 AVX2 的设备会自动加快轮廓绘制，其他设备沿用通用方式。原来的速度上限和步态都保留了。
+
+- **截图时让宠物留在本机。** 在「偏好设置 → 应用规则与辅助功能」勾选「截图时排除桌面宠物」。这是默认关闭的实验选项，适用于 Windows 10 2004 起的部分捕获工具。共享前先看接收端预览。使用「仅宠物」时可能看不到落点，可切回系统指针。需要稳妥收起时，直接用演示模式。
+- **恢复指针有明确结果。** 如果 Windows 还没确认恢复，托盘、<kbd>F1</kbd> 和辅助功能窗口都会提供「重试恢复指针」。配置只读提示不会覆盖恢复结果。
+- **移动 EXE 后修复登录启动。** 看到「旧路径启动」时，点「修复…」核对新旧路径，也可取消勾选并确认移除。无法确认归属的快捷方式保持原样。
+
+**大尺寸实测**　同一台 Windows 11 电脑上，416 像素、爪印指针、目标 120 Hz，每版 4 轮。单帧工作耗时 P95 的中位数从 5.43 毫秒降到 4.96 毫秒，窗口提交间隔基本持平。
+
+[查看 1.20 落脚、性能及兼容性实测](docs/validation-1.20.md) · [查看发布说明](docs/releases/v1.20.0.md)
+
 ## 1.19 · 让八只宠物轮流试穿
 
 打开 **外观 → 试穿邮差装扮**，按 <kbd>←</kbd> <kbd>→</kbd> 换一只试穿。邮包配色和动作进度会保留，桌面上的宠物也会留在原位。试试「复制盖章」和「粘贴投递」，选好再应用，或按 <kbd>Esc</kbd> 放弃更改。
@@ -29,7 +41,7 @@
 - **看清是哪条规则在起作用。** 设置左下角和托盘菜单显示命中的应用。在精细操作和日常之间临时切换，或让收起的宠物回来，再点一下就能恢复规则。
 - **熄屏后停止刷新。** 收到 Windows 熄屏或锁定通知时，设置预览也会暂停。亮屏时保留手动暂停状态，按住鼠标恢复跟随也不会把旧拖动当成新点击。
 
-[查看 1.19 验收记录](docs/validation-1.19.md) · [查看发布说明](docs/releases/v1.19.0.md)
+[查看 1.19 验收记录](docs/validation-1.19.md) · [查看 1.19 发布说明](docs/releases/v1.19.0.md)
 
 <details>
 <summary>之前的更新 · 屏底选词、多屏切换与指针恢复</summary>
@@ -118,7 +130,7 @@
 
 默认运行时，墨爪使用鼠标位置、按键状态、焦点控件和编辑区边界驱动动画，不读取剪贴板或输入框正文，不保存键入内容。可单独关闭快捷键动画、输入避让和输出音量反应。部分自绘编辑器没有提供可靠的边界，避让效果可能不同。按 F1 可预览版本、显示缩放和帧统计，确认后保存到本地，程序不会自动上传。
 
-选择圆点、爪印或仅宠物时，程序会临时隐藏普通系统箭头。任务管理器里可能有两个 InkPaw 进程，辅助进程负责在主程序退出或无响应时恢复指针。登录启动默认关闭。若已开启，移动或删除 EXE 前请先关闭。
+选择圆点、爪印或仅宠物时，程序会临时隐藏普通系统箭头。任务管理器里可能有两个 InkPaw 进程，辅助进程负责在主程序退出或无响应时恢复指针。登录启动默认关闭。已开启时可在移动 EXE 后核对并修复旧路径。卸载前请先关闭登录启动。
 
 应用规则只在本机保存程序文件名，同名 EXE 共用一条规则，最多 32 条。设置保存在 `%LOCALAPPDATA%\InkPaw\settings.ini`，升级旧格式前会保留备份。如需回退，请先退出墨爪，按[使用说明](使用说明.txt)恢复设置。
 
@@ -127,13 +139,13 @@
 <details>
 <summary><strong>校验下载的 EXE</strong></summary>
 
-v1.19.0 暂无 Windows 发布者签名。GitHub Actions 提供[构建来源证明及验证步骤](docs/signing.md)。可在存放文件的目录打开 PowerShell，将下方命令输出的 SHA-256 与 [v1.19.0 发布说明](https://github.com/JavaZeroo/InkPaw/releases/tag/v1.19.0) 中的值核对。
+v1.20.0 暂无 Windows 发布者签名。GitHub Actions 提供[构建来源证明及验证步骤](docs/signing.md)。可在存放文件的目录打开 PowerShell，将下方命令输出的 SHA-256 与 [v1.20.0 发布说明](https://github.com/JavaZeroo/InkPaw/releases/tag/v1.20.0) 中的值核对。
 
 ```powershell
 Get-FileHash -Algorithm SHA256 -LiteralPath .\InkPaw.exe
 ```
 
-v1.19.0 的 SHA-256 为 `ea47d16816e3b6d545540babb4f1c0d1e53d3244869d6e507b8e53636c3525ef`。
+v1.20.0 的 SHA-256 为 `10755091541b9d3f86025651c7c092049de1edef3a21a227a69b297fdefc9cdd`。
 
 </details>
 

@@ -2,12 +2,15 @@
 
 Windows x64 桌面宠物。直接运行 `release/InkPaw.exe`，日常操作见《使用说明.txt》。C++17 和 Win32 实现，使用系统图形接口。资源随程序打包，无需联网。建议使用 Windows 11 或 Windows 10 22H2。
 
-## 1.19.0 维护入口
+## 1.20.0 维护入口
 
-在仓库根目录运行 `.\build.ps1 -Stage -Test -Extended`。本地验证发布流程使用 `.\tools\reproduce.ps1 -Test -StageRelease`，会在两个空目录分别构建，核对版本和[发布说明](releases/v1.19.0.md)中的 SHA-256。仅 GitHub Actions 的版本标签任务对外发布，操作见[分发说明](distribution.md)。
+在仓库根目录运行 `.\build.ps1 -Stage -Test -Extended`。本地验证发布流程使用 `.\tools\reproduce.ps1 -Test -StageRelease`，会在两个空目录分别构建，核对版本和[发布说明](releases/v1.20.0.md)中的 SHA-256。仅 GitHub Actions 的版本标签任务对外发布，操作见[分发说明](distribution.md)。
 
 | 修改目标 | 代码入口与约束 | 回归入口 |
 | --- | --- | --- |
+| 恢复指针、登录启动 | [指针反馈](../src/pointer.hpp)等恢复结果确认后再更新三个入口。[启动快捷方式](../src/login-shortcut.hpp)只检查当前用户的条目，确认后再次核对旧目标 | [窗口及临时快捷方式](../tests/desktop120.hpp) |
+| 截图选项 | [宠物窗口](../src/pet-capture.hpp)单独设置显示关联，指针标记保留原设置。更换显示器或唤醒时重试 | [隔离桌面上的双层窗口](../tests/capture120.hpp) |
+| 大尺寸绘制、连续跑步 | [绘制循环](../src/canvas.hpp)根据 CPU 能力选择实现。[步态覆盖](../src/run-coverage.hpp)同时检查连续相位和每只脚落地 | [逐像素比较](../tests/canvas120.cpp) · [连续奔跑及不均匀采样](../tests/run120.hpp) · [1.20 验收](validation-1.20.md) |
 | 手势、输入事件排序 | [输入事件](../src/input-stream.hpp)保留按键边沿、时间及同一份位置。桌面和[试玩场](../src/playground.hpp)共用手势判断 | [跨帧输入](../tests/input116.hpp) |
 | 调度、热键 | [帧时钟](../src/frame-clock.hpp)推进下一帧时间，避免落后时连补多帧。[热键](../src/pause-key.hpp)在替换成功后释放旧注册 | [暂停与调度](../tests/desktop117.hpp) |
 | 休眠、熄屏与锁定 | [会话通知](../src/support.hpp)和[主循环](../src/application.hpp)分别处理多项暂停原因和唤醒时间。没有定时任务时只等待消息，待保存偏好有自己的截止时间 | [通知顺序和输入恢复](../tests/experience119.hpp) · [隔离桌面](../tests/editor-session.cpp) |
@@ -23,7 +26,7 @@ Windows x64 桌面宠物。直接运行 `release/InkPaw.exe`，日常操作见�
 - 用 `./build.ps1 -Stage -Test -Extended` 验证主程序。发布候选可用 `./tools/reproduce.ps1 -Test` 运行两份独立构建。仅主程序交付给用户。各项结果和待验收事项见 [1.16 记录](validation-1.16.md)。
 - [手势分类](../tests/input116.hpp) 用 128 条一批的回放检查消息积压，按住时判断位移，松开后的移动保留实时显示。回放另测跨批次双击、第二拍转拖动和支撑点。
 - [拖动矩阵](../tools/validate-pulls.cpp) 新增 `pickup` 和 `regrab`。在抓稳首帧就开始统计，重抓专项覆盖反向、两次跨屏、轻微摆动、松手与拍爪。所有专项都检查有效承重样本。
-- [应用规则](../src/workrules.hpp) 只在存在规则时启用，临时选择与持久化偏好分开。[原生设置](../src/daily.hpp) 提供应用行为、辅助功能和可选登录启动。登录启动用当前用户启动文件夹中的快捷方式，关闭时核对目标、参数和描述。
+- [应用规则](../src/workrules.hpp) 只在存在规则时启用，临时选择与持久化偏好分开。[原生设置](../src/daily.hpp) 提供应用行为、辅助功能和可选登录启动。登录启动默认关闭。打开设置仅读取当前用户的快捷方式。目标发生变更时，须通过路径、参数、描述及现存目标的版本检查，再请用户确认。
 - [回归测试](../tests/rules116.hpp) 用合成前台事件、隐藏对话框和本地临时文件验证规则、旧版迁移与试穿隔离。[可访问性测试](../tests/panel116.hpp) 通过 MSAA 查询 8 个视图。[可靠性测试](../tests/reliable116.hpp) 检查占用、重试、未来格式、帧间隔与分组。
 - [隔离基准](../tests/bench-desktop.cpp) 文件头包含编译与运行示例。子进程运行在独立 Windows 桌面，依次画系统、圆点、爪印。记录每帧耗时、提交间隔、样本量和最大落点偏移。返回 77 表示隔离失败，不能算通过。
 
@@ -38,6 +41,17 @@ Windows x64 桌面宠物。直接运行 `release/InkPaw.exe`，日常操作见�
 
 ### 性能复测
 
+优先使用隔离桌面脚本。第一条保留历版的有限范围往返路径，第二条在虚拟宽工作区连续奔跑。两个结果分开比较。
+
+```powershell
+.\tools\benchmark.ps1 -Hz 120 -Pixels 84 -Seconds 600 -Marker paw
+.\tools\benchmark.ps1 -Hz 120 -Pixels 416 -ScalePercent 200 -Marker paw -Seconds 60 -RequireRun
+```
+
+`-RequireRun` 要求单次连续跑步至少两圈，四只脚各落地至少两次。短跑片段不累加。`runCoverage=uncovered` 表示没有达到这一覆盖要求，即使 `runFrames` 大于零也不算通过连续跑步验收。`overWorkStreak` 是连续工作超时的最长帧数。锚点、相邻贴地帧和整段贴地偏差任意一项超过 0.0025 物理像素均视为失败。
+
+以下命令直接在当前桌面显示基准动画。只在专用测试桌面使用。
+
 ```powershell
 .\build\candidate\InkPaw.exe --benchmark 120 84 6 ink 0
 .\build\candidate\InkPaw.exe --benchmark 120 84 6 ink 1
@@ -45,7 +59,7 @@ Windows x64 桌面宠物。直接运行 `release/InkPaw.exe`，日常操作见�
 .\build\candidate\InkPaw.exe --benchmark 120 168 6 ink 2 200
 ```
 
-参数依次是目标帧率、实际绘制尺寸（物理像素）、时长（秒）、保留参数 `ink`（固定黑猫）、指针模式和模拟缩放百分比。指针模式 0、1、2 分别为系统指针、圆点和爪印。最后一行模拟 84 逻辑像素在 200% 下的绘制负载。基准测试不会移动或替换实际系统指针。程序输出提交速度、首帧提交耗时、帧间隔、工作耗时、单核 CPU 占比、工作集、GDI 句柄和落脚结果。提交速度受系统调度影响，不能作为显示器实显帧率或端到端输入延迟。有效落脚样本为零也会返回失败。
+参数依次是目标帧率、实际绘制尺寸（物理像素）、时长（秒）、路径 `ink` 或 `run`（均使用黑猫）、指针模式和模拟缩放百分比。指针模式 0、1、2 分别为系统指针、圆点和爪印。最后一行模拟 84 逻辑像素在 200% 下的绘制负载。基准测试不会移动或替换实际系统指针。程序输出提交速度、首帧提交耗时、帧间隔、工作耗时、单核 CPU 占比、工作集、GDI 句柄和落脚结果。提交速度受系统调度影响，不能作为显示器实显帧率或端到端输入延迟。有效落脚样本为零也会返回失败。
 
 在实际桌面跑长时间观察时，启动待测版本，找到主进程的 PID，再运行下方命令。脚本只读进程计数器，默认持续 8 小时，每 30 秒写出一条采样。分开记录运行中的工作、待机及睡眠时段。将混合屏幕、中文输入法、低配设备、暂停、锁屏、重启资源管理器和恢复指针安排在有人工观察的交互环境中。
 
@@ -119,7 +133,7 @@ python tools/interaction-film.py build/v113/src build/InkPaw-1.14.0-preview.mp4
 
 准备 Windows、MinGW-w64、Python 3 和 FFmpeg。将 `ffmpeg` 加入 PATH 或用环境变量 `FFMPEG` 指定完整路径。在仓库根目录运行 `python tools/showcase.py`，生成的图片和动画位于 `docs/media`。
 
-- [首页演示工具](../tools/showcase.cpp)使用桌面程序的动画和绘制代码。以 120 Hz 模拟鼠标与快捷键，按 30 帧/秒输出横幅和三张动作卡片。横幅里黑猫挎着海蓝色邮包，拖动、拍爪、盖章和投递后回到起点。
+- [首页演示工具](../tools/showcase.cpp)使用桌面程序的动画和绘制代码。以 120 Hz 模拟鼠标与快捷键。横幅以 40 帧/秒输出，固定机位展示黑猫起跑、收步、拍爪、反向返回。往返各自需要两个完整的跑步周期。只重建横幅可用 `python tools/showcase.py --hero-only`。三张动作卡片以 30 帧/秒输出。
 - 试穿演示 `try-on.gif` 调用设置窗口的按键处理和绘制路径，按 24 帧/秒轮看八只宠物。静态示例 `sea-mail.png` 取自同一个离屏窗口，使用[仓库配色样例](../themes/sea.inkpaw)。
 - [合成脚本](../tools/showcase.py)同时生成八只内置宠物的图鉴 `pets.png` 和 24 帧/秒的换色动画 `postmates.gif`。八只宠物坐着试穿同一款邮包，依次从内置配色切换到海蓝，再恢复原色。
 
