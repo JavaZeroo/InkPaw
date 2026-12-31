@@ -1,4 +1,7 @@
 #pragma once
+#include "traction.hpp"
+#include "desktop-trace.hpp"
+
 // The per-frame upper bound applies to every preset, legacy and custom
 // profile, including a held button. A target beyond reach stays pending.
 static int testPursuit(){
@@ -50,6 +53,83 @@ static int testPursuit(){
            trials,catches,frames,peak);
     CHECK(catches==trials&&peak>=1058.f&&peak<1059.f);
     return 0;
+}
+
+// Keep the same desktop state through a fast chase, abrupt stop, jitter
+// while braking and a sustained reversal. Sample the final presented pose.
+static int testBrakeReversal(){
+    TractionMeter feet;
+    int paths=0,jitters=0,turns=0;
+    float maxJitter=0,maxDelay=0,maxExcess=0;
+    constexpr double stop=.55,reverse=1.65,finish=2.40;
+    for(int hz:{30,60,120,165,240,540})for(int pref:speedLimits)
+    for(float dpi:{1.f,1.5f,2.f})for(float size:{40.f,84.f,208.f})
+    for(int response:{0,1,2})for(bool held:{false,true})for(float sign:{-1.f,1.f}){
+        V start{-321,489};
+        float yaw=sign*pi/2,pace=RunningGait::pace(pref,size),px=size*dpi;
+        DesktopTrace d(start,yaw,size,dpi);
+        d.app.monitor.hz=hz;d.app.config.maxSpeed=pref;d.app.config.response=response;
+        feet.start();
+        bool ran=false,reversed=false;
+        float arc=0;
+        V stopped{};
+        int locks=0,flats=0;
+        for(int j=0;j<=4*hz;++j){
+            double t=double(j)/hz;
+            // Hold still for 100 ms, then alternate one physical pixel
+            // around the stop for one second, independent of display DPI.
+            float x=5.5f*sat(float((t-.25)/(stop-.25)))-8.f*sat(float((t-reverse)/(finish-reverse)));
+            d.at=start+V{sign*std::round(px*x),0};
+            if(t>stop+.10&&t<=reverse){d.at.x+=j%2?1.f:-1.f;++jitters;}
+            if(held&&j==hz/8)d.press(t,true);
+            V last=d.center;
+            float prior=d.pose.yaw;
+            d.frame(t,{},false,&feet);
+            V delta=d.center-last;
+            float span=delta.len();
+            if(j&&span>.0001f){
+                float cap=px*RunningGait::travelBudget(pace,1.f/hz,forward(d.pose.yaw),delta/span);
+                maxExcess=std::max(maxExcess,span-cap);
+                CHECK(span<=cap+.003f);
+                if(t<=stop&&d.app.follow.pursuit.behind&&d.pose.step>.8f&&sign*delta.x>.95f*cap)ran=true;
+            }
+            if(t<=reverse){
+                float error=std::abs(angleDiff(yaw,d.pose.yaw));
+                CHECK(error<.001f);
+                if(t>stop+.10)maxJitter=std::max(maxJitter,error);
+                if(t>reverse-.10){
+                    CHECK(d.pose.step<.05f&&d.app.follow.pursuit.support);
+                    CHECK(!held||(d.pose.gripping&&d.pose.drag>.90f));
+                }
+                stopped=d.center;locks=feet.locks;flats=feet.flats;
+            }else{
+                // A final yaw alone would miss a second turn or a full spin.
+                float step=std::abs(angleDiff(prior,d.pose.yaw));
+                CHECK(step<=12.f/hz+.001f);
+                arc+=step;
+                bool back=sign*std::sin(d.pose.yaw)<0;
+                if(back&&!reversed){
+                    reversed=true;++turns;
+                    maxDelay=std::max(maxDelay,float(t-reverse));
+                    CHECK(t-reverse<.45);
+                }
+                CHECK(!reversed||back);
+                if(t>=finish){
+                    CHECK(std::abs(angleDiff(-yaw,d.pose.yaw))<.05f);
+                    CHECK(sign*(stopped.x-d.center.x)>1.5f*px);
+                    CHECK(feet.locks>locks&&feet.flats>flats);
+                }
+            }
+        }
+        CHECK(ran&&reversed&&std::abs(arc-pi)<.02f);
+        CHECK(!d.app.follow.between&&!d.app.follow.pursuit.behind);
+        ++paths;
+    }
+    printf("Brake and reverse: %d paths, %d jitter frames, peak yaw error %.6f rad, "
+           "%d turns, latest heading crossing %.3f s, maximum travel excess %.6f px.\n",
+           paths,jitters,maxJitter,turns,maxDelay,maxExcess);
+    CHECK(jitters>0&&turns==paths);
+    return feet.report("Brake and reverse");
 }
 
 static int testAdaptiveSpeed(){
@@ -132,5 +212,5 @@ static int testAdaptiveSpeed(){
     }
     printf("Integrated pursuit: %d paths, %d drag samples, %d tremor samples, %d reversal samples.\n",
            jumps,grips,quiet,turns);
-    return 0;
+    return testBrakeReversal();
 }

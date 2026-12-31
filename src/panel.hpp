@@ -146,7 +146,7 @@ struct Panel {
     double last=0;
     int refresh=60;
     bool keyConfirmed=false,keyRejected=false;
-    bool pointerFailed=false,volumeFailed=false,hotkeyFailed=false,saveFailed=false;
+    bool pointerFailed=false,restorePending=false,volumeFailed=false,hotkeyFailed=false,saveFailed=false;
     bool saveReadOnly=false;
     bool isOpen()const{return window&&IsWindowVisible(window)&&!IsIconic(window);}
     void startClip(Clip c){clip=c;seconds=0;playing=true;last=now();dirty=true;}
@@ -419,13 +419,14 @@ struct Panel {
         a.label(L"指针",{309,319,74,36},14);
         for(int i=0;i<pointerModes;i++)
             button(a,Mode1+i,{383.f+90.6f*i,320,82,34},modes[i],i==config.mode,14);
-        const wchar_t* hint=presenting?L"演示期间已收起宠物和指针标记。":
+        const wchar_t* hint=restorePending?L"指针恢复未确认，请按 F1 重试。":
+                presenting?L"演示期间已收起宠物和指针标记。":
                 config.precise()?L"精细操作使用系统指针，切回日常后生效。":
                 pointerFailed&&config.mode?L"无法隐藏指针，已保留系统箭头。":
                 config.mode==3?L"追赶或点击时显示圆点，选字时保留系统指针。":
                 config.mode?L"编辑文字或缩放窗口时，自动显示系统指针。":
                             L"保留 Windows 指针，宠物在旁边跟随。";
-        a.label(hint,{309,356,312,25},12,pointerFailed&&config.mode?0x9b521b:quiet);
+        a.label(hint,{309,356,312,25},12,restorePending||(pointerFailed&&config.mode)?0x9b521b:quiet);
         link(MarkerEdit,{625,355,110,28},L"指针样式");
         a.label(L"指针样式  ›",{624,355,111,28},13,hover==MarkerEdit?graphite:0x88580a,true,2);
         toggle(a,Outline,{309,386,184,32},L"白色描边",config.outline);
@@ -650,11 +651,13 @@ struct Panel {
     }
     void guide(Painter& a,const Settings& cfg){
         a.label(cfg.pointerMode()?L"认识你的桌面伙伴":L"从系统指针开始",{310,78,333,36},22,graphite,true);
-        a.label(L"1.17.0",{637,82,98,28},13,quiet,false,2);
-        a.label(L"在试玩场试用新指针，选择「应用到桌面」后才会切换。",{311,115,430,26},14,quiet);
+        a.label(L"1.17.1",{637,82,98,28},13,quiet,false,2);
+        a.label(restorePending?L"未确认指针已恢复。请选择「恢复系统指针」重试。":
+                L"在试玩场试用新指针，选择「应用到桌面」后才会切换。",
+                {311,115,430,26},14,restorePending?0x9b521b:quiet);
         button(a,TryDot,{310,154,133,40},L"试试圆点");
         button(a,TryPaw,{453,154,133,40},L"试试爪印");
-        button(a,RestoreArrow,{596,154,139,40},L"恢复系统指针",cfg.mode==0);
+        button(a,RestoreArrow,{596,154,139,40},L"恢复系统指针",cfg.mode==0&&!restorePending);
         if(a.high)a.frame({310,212,426,103});
         else a.fill({310,212,426,103},0xfff5df,13);
         a.label(L"关闭窗口会收起到托盘",{325,219,385,28},15,graphite,true);

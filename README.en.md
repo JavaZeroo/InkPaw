@@ -2,13 +2,19 @@
 
 A tiny desktop pet that follows your cursor, pats the spot you click and steps aside when you type.
 
-[**Download InkPaw.exe · v1.17.0**](https://github.com/JavaZeroo/InkPaw/releases/download/v1.17.0/InkPaw.exe) · [v1.17.0 release notes](https://github.com/JavaZeroo/InkPaw/releases/tag/v1.17.0) · [简体中文](README.md)
+[**Download InkPaw.exe · v1.17.1**](https://github.com/JavaZeroo/InkPaw/releases/download/v1.17.1/InkPaw.exe) · [v1.17.1 release notes](https://github.com/JavaZeroo/InkPaw/releases/tag/v1.17.1) · [简体中文](README.md)
 
-![In v1.17.0, the cat with a sea blue satchel walks, drags the pointer, taps a click, then stamps and delivers a letter on copy and paste](docs/media/mail-carrier.gif)
+![In v1.17.1, the cat with a sea blue satchel walks, drags the pointer, taps a click, then stamps and delivers a letter on copy and paste](docs/media/mail-carrier.gif)
 
 **Windows 10 and 11 · x64 · Simplified Chinese interface**
 
 InkPaw runs offline as a single Windows executable.
+
+## Pointer recovery in 1.17.1
+
+When you pause InkPaw or exit a custom cursor mode, InkPaw checks whether Windows accepted the restore request and retries on failure. If a warning remains, choose **恢复系统指针** from the tray menu or press **F1** in Settings and select the same button.
+
+The gait and tap positions are unchanged. [New replay checks](docs/validation-1.17.1.md) measure paw movement throughout each ground contact. Across 1,944 chases and drags, one-pixel jitter after a sudden stop caused no unintended turns.
 
 ## Eight pets, one set of controls
 
@@ -27,15 +33,15 @@ Double-click `InkPaw.exe`. On first launch, the black cat follows the standard W
 
 Closing settings leaves InkPaw in the system tray. Press <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>P</kbd> to pause or resume. Right-click the tray icon to restore the Windows pointer (**恢复系统指针**) or quit (**退出墨爪**).
 
-**Verify your download.** The EXE has no Windows publisher signature. You can [verify its build provenance](docs/signing.md) with GitHub CLI. In PowerShell, run `Get-FileHash .\InkPaw.exe -Algorithm SHA256` and compare the result with the SHA-256 for [v1.17.0](https://github.com/JavaZeroo/InkPaw/releases/tag/v1.17.0) below.
+**Verify your download.** The EXE has no Windows publisher signature. You can [verify its build provenance](docs/signing.md) with GitHub CLI. In PowerShell, run `Get-FileHash .\InkPaw.exe -Algorithm SHA256` and compare the result with the SHA-256 for [v1.17.1](https://github.com/JavaZeroo/InkPaw/releases/tag/v1.17.1) below.
 
 ```text
-745c7e97217bb4880ce684d344b146fb5ceb41f7d4dfbbdabdfecca3b188bdd2
+e73994af196bde2bce39a9376d2358c397f8c583bfb04fc0100a49a15d7fbd5a
 ```
 
-## Foot placement in 1.17
+## Foot placement in 1.17.0
 
-This release smooths out rear steps during a drag and fixes early paw contact on side taps. The playground now catches short drags that happen between frames.
+Version 1.17.0 smooths out rear steps during a drag and fixes early paw contact on side taps. The playground now catches short drags that happen between frames.
 
 - In 6,912 clicks on the last movement report, the largest paw target error was 0.0000763 physical pixels.
 - Across 39 replay reports, no planted paw exceeded the 0.0025 physical pixel limit.

@@ -122,7 +122,7 @@ struct Film {
             g.disk(84,70,5.7f,0xe56b49);
             g.label(L"SEA POST",{122,41,210,50},22,cream,true);
             g.fill({355,46,108,39},honey,19.5f);
-            g.label(L"v1.17.0",{355,45,108,39},20,pine,true,1);
+            g.label(L"v1.17.1",{355,45,108,39},20,pine,true,1);
             g.label(L"墨爪",{47,86,185,111},77,cream,true);
             g.label(L"InkPaw",{220,92,331,105},67,honey,true);
             g.line(198,241,233,241,honey,3);

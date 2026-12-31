@@ -545,7 +545,7 @@ static int systemtest(bool testPointer){
         CURSORINFO info{sizeof(info)};CHECK(GetCursorInfo(&info));auto before=info.flags;
         CHECK(app.guard.request(true));
         double until=now()+1.5;
-        while(app.guard.data->actual>=0&&app.guard.data->actual!=2&&now()<until){
+        while(app.guard.data->actual>=0&&app.guard.data->actual!=CursorState::Hidden&&now()<until){
             app.mark.draw(mousePoint(),1,monitor.dpi,false);
             pump(.004);
         }
@@ -555,15 +555,16 @@ static int systemtest(bool testPointer){
         BOOL queried=GetCursorInfo(&info);DWORD err=GetLastError();
         std::printf("after hide: query=%d err=%lu\n",int(queried),err);
         std::printf("Guard status=%ld flags before=%lu during=%lu nonnull=%d\n",state,before,info.flags,int(info.hCursor!=nullptr));
-        app.guard.request(false);
-        pump(.09);
-        if(!app.guard.failed){
-            CHECK(app.guard.data&&app.guard.data->actual==1);
-            info=CURSORINFO{sizeof(info)};CHECK(GetCursorInfo(&info));
-            CHECK(info.flags==before);
-        }
-        app.guard.close();app.guard.failed=false;
-        CHECK(state==2);
+        CHECK(app.guard.request(false));
+        until=now()+1.5;
+        while(app.guard.data&&app.guard.data->actual>=0&&
+              app.guard.data->actual!=CursorState::Visible&&now()<until)pump(.004);
+        CHECK(app.guard.data&&app.guard.data->actual==CursorState::Visible);
+        CHECK(!app.guard.failed&&!app.guard.restorePending);
+        info=CURSORINFO{sizeof(info)};CHECK(GetCursorInfo(&info));
+        CHECK(info.flags==before);
+        app.guard.close();
+        CHECK(state==CursorState::Hidden&&!app.guard.failed&&!app.guard.restorePending);
         std::puts("PASS: marker mode enabled and system pointer restored");
     }
     app.togglePause();

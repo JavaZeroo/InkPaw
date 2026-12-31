@@ -12,6 +12,10 @@ inline Color attenuate(Color p,unsigned alpha){
 // second instance owns the transient Magnification API state. It restores the
 // pointer on process death, loss of heartbeat, pause, or normal shutdown.
 struct CursorState {
+    enum : LONG { RestoreFailed=-2, Failed=-1, Starting=0, Visible=1, Hidden=2, Hiding=3 };
+    static bool needsRestore(LONG state){
+        return state==Hiding||state==Hidden||state==RestoreFailed;
+    }
     volatile LONG wantHidden,actual,stop;
     alignas(8) volatile LONG64 beat;
 };
@@ -38,30 +42,47 @@ struct Magnifier {
         if(!active||!show(!enabled))return false;
         hidden=enabled;return true;
     }
-    ~Magnifier(){conceal(false);if(active)finish();if(dll)FreeLibrary(dll);}
+    ~Magnifier(){if(active)finish();if(dll)FreeLibrary(dll);}
 };
 constexpr bool heartbeatFresh(ULONGLONG tick,ULONGLONG latest){
     return tick-latest<820;
 }
+// A failed show must leave hidden set. Keep the entire retry window well
+// inside the heartbeat deadline, including on parent exit or shutdown.
+template<class Cursor>
+inline bool restoreCursor(Cursor& mag){
+    for(int attempt=0;attempt<3;++attempt){
+        if(attempt)::Sleep(12);
+        if(mag.conceal(false))return true;
+    }
+    return false;
+}
 template<class Cursor>
 inline void cursorLoop(Cursor& mag,HANDLE parent,HANDLE event,CursorState* data){
+    auto report=[&](LONG state){InterlockedExchange(&data->actual,state);};
+    if(!mag.prepare()){report(CursorState::Failed);return;}
+    report(CursorState::Visible);
     HANDLE waits[]={parent,event};
-    if(!mag.prepare())InterlockedExchange(&data->actual,-1);
-    else{
-        InterlockedExchange(&data->actual,1);
-        for(;;){
-            DWORD status=WaitForMultipleObjects(2,waits,FALSE,mag.hidden?180:INFINITE);
-            if(status==WAIT_OBJECT_0||status==WAIT_FAILED||data->stop)break;
-            const LONG64 latest=InterlockedCompareExchange64(&data->beat,0,0);
-            bool need=data->wantHidden!=0&&heartbeatFresh(GetTickCount64(),ULONGLONG(latest));
-            if(!mag.conceal(need)){
-                if(!need){mag.show(TRUE);mag.hidden=false;}
-                InterlockedExchange(&data->actual,-1);
-                break;
-            }
-            InterlockedExchange(&data->actual,mag.hidden?2:1);
+    for(;;){
+        DWORD status=WaitForMultipleObjects(2,waits,FALSE,mag.hidden?180:INFINITE);
+        bool stopping=status==WAIT_OBJECT_0||status==WAIT_FAILED||data->stop;
+        LONG64 latest=InterlockedCompareExchange64(&data->beat,0,0);
+        bool hide=!stopping&&data->wantHidden&&heartbeatFresh(GetTickCount64(),ULONGLONG(latest));
+        if(hide&&!mag.hidden){
+            // If we stop responding inside the API, the parent must still
+            // know a restore may be required, even after wantHidden clears.
+            report(CursorState::Hiding);
+            stopping=data->stop!=0;
+            hide=!stopping&&data->wantHidden;
+            if(hide&&!mag.conceal(true)){report(CursorState::Failed);return;}
         }
-        if(mag.conceal(false))InterlockedExchange(&data->actual,1);
+        if(!hide&&mag.hidden&&!restoreCursor(mag)){
+            report(CursorState::RestoreFailed);
+            return;
+        }
+        if(status==WAIT_FAILED){report(CursorState::Failed);return;}
+        report(mag.hidden?CursorState::Hidden:CursorState::Visible);
+        if(stopping)return;
     }
 }
 inline int watchCursor(HANDLE parent,HANDLE memory,HANDLE event){
@@ -73,17 +94,33 @@ inline int watchCursor(HANDLE parent,HANDLE memory,HANDLE event){
         Magnifier mag;
         cursorLoop(mag,parent,event,data);
     }
+    const bool ok=data->actual==CursorState::Visible;
     UnmapViewOfFile(data);
     CloseHandle(event);CloseHandle(memory);CloseHandle(parent);
-    return 0;
+    return ok?0:4;
 }
 struct PointerGuard {
     HANDLE child=nullptr,event=nullptr,memory=nullptr;
     CursorState* data=nullptr;
-    bool failed=false;
+    bool failed=false,restorePending=false;
     ULONGLONG awaiting=0;
+    template<class Cursor>
+    bool recover(Cursor& emergency){
+        if(!restorePending)return true;
+        // A fresh API instance cannot infer what the helper already hid.
+        if(emergency.prepare()){
+            emergency.hidden=true;
+            restorePending=!restoreCursor(emergency);
+        }
+        if(restorePending)failed=true;
+        return !restorePending;
+    }
+    void retry(){
+        Magnifier emergency;
+        failed=!recover(emergency);
+    }
     bool launch(){
-        if(failed)return false;
+        if(failed||restorePending)return false;
         if(data)return true;
         SECURITY_ATTRIBUTES sa{sizeof(sa),nullptr,TRUE};
         HANDLE parent=nullptr;
@@ -120,35 +157,37 @@ struct PointerGuard {
         return ok;
     }
     bool request(bool hide){
-        if(!hide&&!data)return true;
+        if(!hide&&!data)return !restorePending;
         if(hide&&!launch()){failed=true;return false;}
         if(!data)return !hide;
         if(data->actual<0||WaitForSingleObject(child,0)!=WAIT_TIMEOUT){
-            failed=true;close();return !hide;
+            failed=true;close();return !hide&&!restorePending;
         }
         ULONGLONG tick=GetTickCount64();
-        if(data->actual==(hide?2:1))awaiting=0;
+        if(data->actual==(hide?CursorState::Hidden:CursorState::Visible))awaiting=0;
         else if(!awaiting||bool(data->wantHidden)!=hide)awaiting=tick;
         else if(tick-awaiting>900){
-            failed=true;close();return !hide;
+            failed=true;close();return !hide&&!restorePending;
         }
         if(hide)InterlockedExchange64(&data->beat,LONG64(tick));
         LONG old=InterlockedExchange(&data->wantHidden,hide?1:0);
-        if(old!=LONG(hide)||(hide&&data->actual==1))SetEvent(event);
+        if(old!=LONG(hide)||(hide&&data->actual==CursorState::Visible))SetEvent(event);
         return !hide||!failed;
     }
     void close(){
+        Magnifier emergency;
+        closeWith(emergency);
+    }
+    template<class Cursor>
+    void closeWith(Cursor& emergency){
         if(data&&event){InterlockedExchange(&data->stop,1);SetEvent(event);}
         if(child){
-            bool requested=data&&(data->wantHidden||data->actual==2);
-            bool stopped=WaitForSingleObject(child,requested?320:900)==WAIT_OBJECT_0;
-            // A killed or hung helper cannot acknowledge a restore request.
-            // Never modify cursor visibility for a system-pointer session.
-            DWORD code=0;
-            bool clean=stopped&&GetExitCodeProcess(child,&code)&&code==0;
-            if(requested&&(!clean||data->actual!=1)){
-                Magnifier emergency;
-                if(emergency.prepare())emergency.show(TRUE);
+            // Read the final acknowledgement *after* waiting. A request to
+            // show the cursor is not proof that the system accepted it.
+            WaitForSingleObject(child,320);
+            if(data&&CursorState::needsRestore(data->actual)){
+                restorePending=true;
+                recover(emergency);
             }
             CloseHandle(child);
         }

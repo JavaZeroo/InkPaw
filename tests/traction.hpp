@@ -3,11 +3,14 @@
 // pixels at full precision, separately for the declared contacts and for
 // visibly flat pads, so a silent contact reset cannot hide a slide.
 struct TractionMeter {
-    struct Foot { V last{},anchor{};bool pin=false,flat=false; };
+    static constexpr float limit=.0025f;
+    struct Foot { V last{},anchor{},flatStart{};bool pin=false,flat=false; };
     Foot feet[4]{};
     void start(){for(auto& f:feet)f={};}
     int frames=0,locks=0,flats=0,bad=0,slides=0,landings=0;
-    float peak=0,flatPeak=0,stretch=0;
+    int spans=0,spanBad=0;
+    float peak=0,flatPeak=0,spanPeak=0,stretch=0;
+    bool stable()const{return !bad&&!slides&&!spanBad;}
     void observe(const Pose& p,Pet kind,V c,float px,int scene,double t){
         Rig rig(p,kind);++frames;
         for(const auto& leg:rig.feet){
@@ -15,37 +18,77 @@ struct TractionMeter {
             Foot& f=feet[i];
             V toe=c+rig.screen(leg.pad)*(px/56.f);
             bool pin=p.ground.contact[i].support;
-            // This second check deliberately ignores the action labels.
+            // Both flat-pad checks deliberately ignore the action labels.
             // A wrist can already be flat while the shoulder rebounds.
             bool flat=rig.air<.0005f&&std::abs(leg.pad.z-3.42f)<.0005f;
             if(pin&&!f.pin){f.anchor=toe;++landings;}
             if(pin&&f.pin){
                 float d=(toe-f.anchor).len();
-                if(d>.0025f&&bad++<4)
+                if(d>limit&&bad++<4)
                     printf("Anchor %.6f px scene %d t %.5f foot %d pos %.1f,%.1f\n",d,scene,t,i,c.x,c.y);
                 peak=std::max(peak,d);++locks;
             }
+            // Support can toggle during a single flat interval. Measure
+            // each later frame against both the previous and first frame.
+            if(flat&&!f.flat){f.flatStart=toe;++spans;}
             if(flat&&f.flat){
                 float d=(toe-f.last).len();
-                if(d>.0025f&&slides++<4)
+                if(d>limit&&slides++<4)
                     printf("Flat %.6f px scene %d t %.5f foot %d pin %d->%d grip %.5f sit %.4f down %.4f air %.6f fall %.4f ball %.4f\n",
                            d,scene,t,i,f.pin,pin,p.drag,p.sit,p.down,rig.air,p.fall,p.ball);
                 flatPeak=std::max(flatPeak,d);++flats;
+                float span=(toe-f.flatStart).len();
+                if(span>limit)++spanBad;
+                spanPeak=std::max(spanPeak,span);
             }
             if(pin)stretch=std::max(stretch,std::abs(leg.pad.f-leg.root.f));
             f.last=toe;f.pin=pin;f.flat=flat;
         }
     }
     int report(const char* label)const{
-        printf("%s: %d frames, %d landings, %d anchor checks, %d flat pairs. Maximum %.7f / %.7f physical px, %d / %d slips, support reach %.2f.\n",
-             label,frames,landings,locks,flats,peak,flatPeak,bad,slides,stretch);
-        CHECK(frames>0&&landings>0&&locks>frames/3&&flats>frames/3);
-        CHECK(!bad&&!slides);
+        printf("%s: %d frames, %d landings, %d anchor checks, %d flat pairs, %d flat spans. "
+               "Anchor / pair / span maximum %.7f / %.7f / %.7f physical px, %d / %d / %d slips, support reach %.2f.\n",
+               label,frames,landings,locks,flats,spans,peak,flatPeak,spanPeak,bad,slides,spanBad,stretch);
+        CHECK(frames>0&&landings>0&&spans>0&&locks>frames/3&&flats>frames/3);
+        CHECK(stable());
         return 0;
     }
 };
 
+static int testFlatSpans(){
+    // One rig unit equals one physical pixel. Keep the other three pads
+    // pinned so the anchor and pair checks have valid coverage throughout.
+    Pose p=sample(Idle,0,0);
+    for(auto& contact:p.ground.contact)contact.support=true;
+    auto& paw=p.ground.contact[0];
+    TractionMeter drift,lift;
+    for(int frame=0;frame<4;++frame){
+        paw.shift.x=.001f*frame;
+        paw.support=frame%2==0;
+        drift.observe(p,Ink,{},56,0,frame/120.);
+        CHECK(drift.stable()==(frame<3));
+        if(frame<3)lift.observe(p,Ink,{},56,0,frame/120.);
+    }
+    CHECK(drift.spans==4&&drift.flats==12&&drift.locks==9);
+    CHECK(!drift.bad&&!drift.slides&&drift.spanBad==1);
+    CHECK(std::abs(drift.flatPeak-.001f)<.00001f&&std::abs(drift.spanPeak-.003f)<.00001f);
+
+    // Lift just the drifting foot before the fourth frame, then plant
+    // it elsewhere. Only this foot may acquire a new flat reference.
+    paw.rise=1;
+    lift.observe(p,Ink,{},56,0,3./120);
+    paw.rise=0;paw.shift.x=8;
+    lift.observe(p,Ink,{},56,0,4./120);
+    lift.observe(p,Ink,{},56,0,5./120);
+    CHECK(lift.stable()&&lift.spans==5&&lift.flats==18);
+    CHECK(std::abs(lift.spanPeak-.002f)<.00001f);
+    printf("Flat drift self-test: %.7f px per frame, %.7f px on frame 4, lift reset verified.\n",
+           drift.flatPeak,drift.spanPeak);
+    return 0;
+}
+
 [[maybe_unused]] static int testMixedTraction(){
+    CHECK(testFlatSpans()==0);
     TractionMeter totals[6];int paths=0,recalls=0,parks=0,over=0,notHome=0;
     int held=0,free=0,pulls=0,landed=0;
     float worst=0;

@@ -1,6 +1,6 @@
 #pragma once
 #include "../src/instance.hpp"
-#include <thread>
+#include "guard1171.hpp"
 // Use the production wait loop with a local stand-in. Exercising the
 // heartbeat here must never touch the interactive desktop cursor.
 static int testGuardLoop(){
@@ -42,12 +42,13 @@ static int testGuardLoop(){
 }
 static int testSupport115(){
     CHECK(testGuardLoop()==0);
+    CHECK(testPointerRecovery()==0);
     auto defaults=Settings::firstUse();
     CHECK(defaults.mode==0&&defaults.pet==defaultPet);
     CHECK(noticeText(201).find(L"Permission is hereby granted")!=std::wstring::npos);
     CHECK(noticeText(202).size()>100);
     auto id=BuildIdentity::read(GetCurrentProcess());
-    CHECK(id.version==L"1.17.0"&&id.same(id));
+    CHECK(id.version==L"1.17.1"&&id.same(id));
     auto old=id;old.version=L"1.13.0";CHECK(!id.same(old));
     old=id;old.filename=L"AnotherEdition.exe";CHECK(!id.same(old));
     CHECK(heartbeatFresh(1819,1000)&&!heartbeatFresh(1820,1000));

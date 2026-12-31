@@ -179,6 +179,22 @@ struct App {
         return accepted;
     }
     void bindKey(){selectKey(config.hotkey,true);}
+    void syncPointerStatus(){
+        bool warn=guard.restorePending&&!panel.restorePending;
+        if(panel.pointerFailed!=guard.failed||panel.restorePending!=guard.restorePending){
+            panel.pointerFailed=guard.failed;
+            panel.restorePending=guard.restorePending;
+            panel.redraw();
+        }
+        if(warn&&notified&&!isolated&&!test){
+            auto info=tray;
+            info.uFlags=NIF_INFO;
+            info.dwInfoFlags=NIIF_WARNING;
+            wcscpy(info.szInfoTitle,L"墨爪未能确认指针已恢复");
+            wcscpy(info.szInfo,L"请在托盘菜单或设置的 F1 页面选择「恢复系统指针」重试。");
+            Shell_NotifyIconW(NIM_MODIFY,&info);
+        }
+    }
     void hideLayers(){
         stats.interrupt();
         guard.request(false);
@@ -186,7 +202,9 @@ struct App {
         mark.layer.hide();pet.hide();follow.reset();cursor.reset();menuZoom={};space.reset();writing.reset();
     }
     void shutdown(){
-        sessions.stop();hideLayers();guard.close();writing.probe.close();
+        sessions.stop();hideLayers();guard.close();
+        if(guard.restorePending)guard.retry();
+        writing.probe.close();
         if(pauseKey.key)pauseKey.bind(ctrl,0);
         if(notified){Shell_NotifyIconW(NIM_DELETE,&tray);notified=false;}
         if(raw){RAWINPUTDEVICE device{1,2,RIDEV_REMOVE,nullptr};RegisterRawInputDevices(&device,1,sizeof(device));raw=false;}
@@ -237,6 +255,7 @@ struct App {
             }
             checkAudio=nextKeys=0;
         }
+        syncPointerStatus();
         notify(false);panel.redraw();nextFrame=0;
     }
     const wchar_t* pauseLabel()const{
@@ -303,6 +322,7 @@ struct App {
             guard.request(false);mark.layer.hide();
             if(guard.data)guard.close();
         }
+        syncPointerStatus();
         panel.redraw();notify(false);nextFrame=0;
     }
     void showMenu(){
@@ -410,7 +430,7 @@ struct App {
         }
         else if(id>=P::Mode1&&id<P::Mode1+pointerModes){
             config.mode=id-P::Mode1;pref=true;
-            guard.failed=panel.pointerFailed=false;
+            guard.retry();
         }
         else if(id>=P::Eyes1&&id<P::Eyes1+int(std::size(irises))){config.iris=id-P::Eyes1;pref=true;}
         else if(id>=P::Clip1&&id<P::Clip1+ClipCount){
@@ -478,9 +498,9 @@ struct App {
                 if(!panel.trial||panel.tab!=3)return;
                 config.mode=panel.trial;
                 panel.trial=panel.focus=0;
-                guard.failed=panel.pointerFailed=false;pref=true;break;
+                guard.retry();pref=true;break;
             case P::RestoreArrow:
-                config.mode=0;guard.failed=panel.pointerFailed=false;pref=true;break;
+                config.mode=0;guard.retry();pref=true;break;
             case P::Privacy:case P::Report:case P::License:case P::Credits:case P::Feedback:{
                 if(isolated||test)return;
                 hideLayers();editing=true;
@@ -526,7 +546,7 @@ struct App {
             case P::Reset:{
                 bool was=suspended();auto installed=config.theme;
                 config=Settings::firstUse();config.theme=installed;policy={};watch={};
-                guard.failed=panel.pointerFailed=false;
+                guard.retry();
                 if(daily.window)daily.list(config.rules);
                 bindKey();applyPolicy(was);pref=true;break;
             }
@@ -870,10 +890,15 @@ struct App {
         nextKeys=t+(ctrl?.006:.016);
     }
     void graphics(double t){
+        // A restore can finish asynchronously while the pointer is inside
+        // settings or the pet is hidden. Check before renderFrame exits early.
+        if(guard.data&&!guard.data->wantHidden&&guard.data->actual!=CursorState::Visible)
+            guard.request(false);
         const CursorSample sample=CursorSample::read();
         const bool exclusive=cursor.needsCheck(t,sample)&&
             (!space.away()||writing.s.owner!=GetForegroundWindow())&&exclusivePointer(sample.at);
         renderFrame(t,sample,exclusive);
+        syncPointerStatus();
     }
     void resumeFromEditor(double t,V at,V& center,Pose& pose){
         // The virtual pointer path may have moved a long way during a
@@ -990,7 +1015,9 @@ struct App {
         if(!custom){
             guard.request(false);
             bool ping=!isolated&&config.playful()&&ordinary&&cue.pulse>0&&!space.away()&&!editingButtons;
-            if(!ping||!mark.draw(point,0,monitor.dpi,false,1,cue.pulse))mark.layer.hide();
+            if(guard.restorePending){
+                if(!mark.draw(point,1,monitor.dpi,false,1,0))mark.layer.hide();
+            }else if(!ping||!mark.draw(point,0,monitor.dpi,false,1,cue.pulse))mark.layer.hide();
         }else if((marker&&!mark.draw(point,marker,monitor.dpi,cue.down,cue.alpha,cue.pulse,config.marker(marker)))||!guard.request(true)){
             guard.request(false);mark.layer.hide();
         }else if(!marker)mark.layer.hide();
@@ -1003,9 +1030,6 @@ struct App {
                 pet.raise();mark.layer.raise();
             }
             topDue=t+1.35;
-        }
-        if(panel.pointerFailed!=guard.failed){
-            panel.pointerFailed=guard.failed;panel.redraw();
         }
         // Only a submitted primary stroke qualifies. In a queued pair the
         // visible wrist may still belong to the previous press.
