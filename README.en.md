@@ -2,13 +2,21 @@
 
 A tiny desktop pet that follows your cursor, pats the spot you click and steps aside when you type.
 
-[**Download InkPaw.exe · v1.17.1**](https://github.com/JavaZeroo/InkPaw/releases/download/v1.17.1/InkPaw.exe) · [v1.17.1 release notes](https://github.com/JavaZeroo/InkPaw/releases/tag/v1.17.1) · [简体中文](README.md)
+[**Download InkPaw.exe · v1.18.0**](https://github.com/JavaZeroo/InkPaw/releases/download/v1.18.0/InkPaw.exe) · [v1.18.0 release notes](https://github.com/JavaZeroo/InkPaw/releases/tag/v1.18.0) · [简体中文](README.md)
 
-![In v1.17.1, the cat with a sea blue satchel walks, drags the pointer, taps a click, then stamps and delivers a letter on copy and paste](docs/media/mail-carrier.gif)
+![In v1.18.0, the cat with a sea blue satchel walks, drags the pointer, taps a click, then stamps and delivers a letter on copy and paste](docs/media/mail-carrier.gif)
 
 **Windows 10 and 11 · x64 · Simplified Chinese interface**
 
 InkPaw runs offline as a single Windows executable.
+
+## Typing and display changes in 1.18
+
+Near the bottom of the screen, InkPaw leaves room above a compact text field for input method candidates. Choosing a word keeps the pet out of the way. Clicking a nearby button can still trigger a paw tap. The layout uses geometry only.
+
+When you disconnect a monitor, the pet smoothly adjusts to the remaining display, even at the screen edge. [Validation notes](docs/validation-1.18.md) cover 576 simulated candidate layouts and 768 simulated display removals.
+
+![A cat steps aside for two selections in a simulated Chinese candidate panel](docs/media/typing.gif)
 
 ## Pointer recovery in 1.17.1
 
@@ -33,10 +41,10 @@ Double-click `InkPaw.exe`. On first launch, the black cat follows the standard W
 
 Closing settings leaves InkPaw in the system tray. Press <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>P</kbd> to pause or resume. Right-click the tray icon to restore the Windows pointer (**恢复系统指针**) or quit (**退出墨爪**).
 
-**Verify your download.** The EXE has no Windows publisher signature. You can [verify its build provenance](docs/signing.md) with GitHub CLI. In PowerShell, run `Get-FileHash .\InkPaw.exe -Algorithm SHA256` and compare the result with the SHA-256 for [v1.17.1](https://github.com/JavaZeroo/InkPaw/releases/tag/v1.17.1) below.
+**Verify your download.** The EXE has no Windows publisher signature. You can [verify its build provenance](docs/signing.md) with GitHub CLI. In PowerShell, run `Get-FileHash .\InkPaw.exe -Algorithm SHA256` and compare the result with the SHA-256 for [v1.18.0](https://github.com/JavaZeroo/InkPaw/releases/tag/v1.18.0) below.
 
 ```text
-e73994af196bde2bce39a9376d2358c397f8c583bfb04fc0100a49a15d7fbd5a
+598bb393763f1bcac7b27f1dfc2279dc55a24be025cf7edaf2ee02ec40773666
 ```
 
 ## Foot placement in 1.17.0

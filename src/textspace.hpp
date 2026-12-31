@@ -2,15 +2,42 @@
 #include "field.hpp"
 
 namespace ink {
-// Reserve the input control plus a little space for the IME. For large
-// documents reserve the active lines rather than the whole application.
-inline RECT protectedText(const FieldInfo& info,POINT mouse,const RECT& work,float dpi,float size){
+// A pet needs a clear route around the whole editor. Only a click in
+// the field or the candidate strip belongs to the editor, though. Keep
+// the empty corners of their bounding rectangle available for paw taps.
+struct EditTargets {
+    RECT control{},above{};
+    bool contains(const RECT& route,POINT p)const{
+        if(!usableField(route))return false;
+        if(!usableField(control))return PtInRect(&route,p);
+        return PtInRect(&control,p)||PtInRect(&above,p);
+    }
+};
+
+// For a compact control near the bottom of the work area, allow the IME
+// to open upwards. Work only with screen geometry, including negative
+// desktop coordinates. Retain the ordinary route when there is room below.
+inline RECT protectedText(const FieldInfo& info,POINT mouse,const RECT& work,float dpi,float size,
+                          EditTargets* targets=nullptr){
+    if(targets)*targets={};
     RECT field=info.field;
     int height=work.bottom-work.top;
     int pad=rnd(13*dpi);
     if(info.hasField()&&field.bottom-field.top<=height*.48f&&field.right-field.left>=30*dpi){
         InflateRect(&field,pad,pad);
         field.bottom+=rnd(54*dpi);
+        const LONG depth=rnd(108*dpi);
+        if(usableField(work)&&info.field.bottom>work.bottom-depth&&
+           info.field.top>work.top&&info.field.top<work.bottom){
+            LONG anchor=info.hasCaret()?info.caret.left:mouse.x;
+            const LONG width=std::min<LONG>(work.right-work.left,rnd(384*dpi));
+            const LONG left=std::clamp<LONG>(anchor-rnd(36*dpi),work.left,work.right-width);
+            RECT strip{left,std::max(work.top,info.field.top-depth),left+width,info.field.top};
+            if(targets)*targets={field,strip};
+            field.top=std::min(field.top,strip.top-pad);
+            field.left=std::min(field.left,strip.left-pad);
+            field.right=std::max(field.right,strip.right+pad);
+        }
         return field;
     }
     if(info.hasCaret()){
@@ -108,7 +135,9 @@ struct Writing {
         unsigned ticket=0;
         FieldInfo field{};
         RECT box{},line{};
+        EditTargets targets;
     } s;
+    bool owns(POINT p)const{return s.targets.contains(s.box,p);}
     FieldProbe probe;
     HCURSOR text=LoadCursorW(nullptr,IDC_IBEAM);
     bool departed=false;
@@ -126,14 +155,14 @@ struct Writing {
             if(click)s.verifyAt=0;
             return;
         }
-        s.field={};s.ticket=0;s.box=s.line={};s.askedAt=-100;s.checkedAt=-100;
+        s.field={};s.ticket=0;s.box=s.line={};s.targets={};s.askedAt=-100;s.checkedAt=-100;
         s.focus=nullptr;
     }
     template<class Editor=ActiveEditor>
     RECT check(double t,POINT point,HCURSOR shape,bool shown,bool buttons,
                const Monitor& mon,float size,HWND panel,bool selecting=false){
         departed=false;
-        bool inside=usableField(s.box)&&(selecting||PtInRect(&s.box,point));
+        bool inside=usableField(s.box)&&(selecting||owns(point));
         bool refresh=false;
         if(usableField(s.box)&&t>=s.verifyAt){
             s.verifyAt=t+.095;
@@ -163,10 +192,10 @@ struct Writing {
         if(!input&&!recent&&!justClicked&&!s.ticket&&!refresh)return s.box;
         HWND owner=Editor::owner();
         if(!owner||owner==panel||owner==GetDesktopWindow()||owner==GetShellWindow()){
-            s.box=s.line={};s.ticket=0;return {};
+            s.box=s.line={};s.targets={};s.ticket=0;return {};
         }
         if(owner!=s.owner){
-            s.owner=owner;s.ticket=0;s.field={};s.box=s.line={};s.askedAt=-100;s.checkedAt=-100;
+            s.owner=owner;s.ticket=0;s.field={};s.box=s.line={};s.targets={};s.askedAt=-100;s.checkedAt=-100;
         }
         bool updated=s.ticket&&probe.poll(s.ticket,s.field);
         if(updated||t-s.askedAt>.55)s.ticket=0;
@@ -207,10 +236,14 @@ struct Writing {
         // Never drag a previously protected area along behind the mouse
         // when the field provider momentarily loses the rectangle.
         if(inside&&info.edit&&!info.hasField()&&!info.hasCaret())return s.box;
-        RECT updatedBox=protectedText(info,point,mon.work,mon.dpi,size);
+        RECT line=readingLine(info,point,mon.dpi,inside?s.line:RECT{});
+        // A browser may expose only the field. Keep the first reading
+        // position while picking candidates, even if the mouse moves.
+        POINT anchor=usableField(line)?POINT{(line.left+line.right)/2,(line.top+line.bottom)/2}:point;
+        EditTargets targets;
+        RECT updatedBox=protectedText(info,anchor,mon.work,mon.dpi,size,&targets);
         if(!intersects(updatedBox,mon.work))return inside?s.box:RECT{};
-        s.line=readingLine(info,point,mon.dpi,inside?s.line:RECT{});
-        s.box=updatedBox;
+        s.line=line;s.box=updatedBox;s.targets=targets;
         if(!s.focus)s.focus=Editor::focus();
         return s.box;
     }
@@ -221,13 +254,14 @@ struct TextSpace {
     V anchor{},position{},from{},destination{};
     Pose origin{},lastShown{};
     RECT reserved{};
+    EditTargets targets;
     double begin=0,nudge=-1;
     float duration=0,heading=0,phase=0,returnYaw=0;
     bool actionReturn=false,routed=false;
     float turnStart=0,turnDuration=.12f,walkStart=0;
     float renderScale=1,fromScale=1,parkScale=1;
     bool away()const{return stage==Leaving||stage==Parked;}
-    bool protects(V at)const{return away()&&usableField(reserved)&&PtInRect(&reserved,point(at));}
+    bool protects(V at)const{return away()&&targets.contains(reserved,point(at));}
     void keepClear(V mouse,V here,RECT box,const Pose& pose){
         // A short or narrow field may be clear already. Keep the current
         // location while the user edits instead of pursuing the caret.
@@ -299,8 +333,12 @@ struct TextSpace {
         motion.woken=-100;motion.wasDown=false;motion.lastInput=t;motion.sit=0;
     }
     V place(double t,V mouse,V normal,float size,float dpi,RECT work,RECT box,
-            bool resume,Pose& pose,Motion& motion,bool forceRecall=false,bool selecting=false){
-        if(away()&&usableField(box))reserved=box;
+            bool resume,Pose& pose,Motion& motion,bool forceRecall=false,bool selecting=false,
+            EditTargets activeTargets={}){
+        if(usableField(box)){
+            targets=activeTargets;
+            if(away())reserved=box;
+        }
         float travel=(mouse-anchor).len();
         bool recall=travel>std::max(4.f,dpi*5.f);
         if(forceRecall)resume=true;

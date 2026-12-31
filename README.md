@@ -1,10 +1,10 @@
 <p align="center">
-  <img src="docs/media/mail-carrier.gif" width="100%" alt="墨爪 InkPaw 1.17.1 · 黑猫背上海蓝邮包，拖动、拍爪，复制时盖章，粘贴时投递" />
+  <img src="docs/media/mail-carrier.gif" width="100%" alt="墨爪 InkPaw 1.18.0 · 黑猫背上海蓝邮包，拖动、拍爪，复制时盖章，粘贴时投递" />
 </p>
 
 <p align="center">
-  <strong><a href="https://github.com/JavaZeroo/InkPaw/releases/download/v1.17.1/InkPaw.exe">下载 InkPaw.exe · v1.17.1</a></strong>
-  &nbsp; · &nbsp; <a href="https://github.com/JavaZeroo/InkPaw/releases/tag/v1.17.1">发布说明与校验值</a>
+  <strong><a href="https://github.com/JavaZeroo/InkPaw/releases/download/v1.18.0/InkPaw.exe">下载 InkPaw.exe · v1.18.0</a></strong>
+  &nbsp; · &nbsp; <a href="https://github.com/JavaZeroo/InkPaw/releases/tag/v1.18.0">发布说明与校验值</a>
   &nbsp; · &nbsp; <a href="使用说明.txt">使用说明</a>
   &nbsp; · &nbsp; <a href="README.en.md">English</a>
 </p>
@@ -15,14 +15,21 @@
 
 | 按住慢慢拖 | 打字时让开 | 快捷键小动作 |
 | :---: | :---: | :---: |
-| ![小棕狗用前爪按着金色圆点，后腿交替迈步](docs/media/dragging.gif) | ![黑猫走出便笺，等输入结束再回来](docs/media/typing.gif) | ![橘猫复制一张纸条，连续粘贴两次，再收进文件夹](docs/media/shortcuts.gif) |
-| 前爪抓住，后脚轮流蹬地 | 选字和滚动时留在框外 | 连续粘贴，第二次拍得更快 |
+| ![小棕狗用前爪按着金色圆点，后腿交替迈步](docs/media/dragging.gif) | ![黑猫让开屏底的模拟候选栏，选词后再回来](docs/media/typing.gif) | ![橘猫复制一张纸条，连续粘贴两次，再收进文件夹](docs/media/shortcuts.gif) |
+| 前爪抓住，后脚轮流蹬地 | 连续选词时留在框外 | 连续粘贴，第二次拍得更快 |
+
+## 1.18 · 在屏幕底部也能安心打字
+
+- **选词时留在旁边。** 当短输入框下方空间不足，宠物会为可能向上展开的候选栏留出位置。点击候选栏旁的普通按钮，仍能看到它拍爪。上图用模拟候选栏演示连续两轮选词。
+- **拔掉副屏后逐渐恢复大小。** 墨爪会重新核对屏幕边界。即使鼠标贴着屏幕边缘，宠物也能按当前屏幕缩放。正常跨屏保留原有的防抖和步态。
+
+[查看 576 组候选栏布局和 768 条模拟断屏回放](docs/validation-1.18.md)。候选栏位置由几何信息估算，墨爪不读取输入内容。
 
 ## 1.17.1 · 切回系统指针
 
 用圆点、爪印或仅宠物时，暂停或退出会检查 Windows 是否接受了恢复指针的请求。若恢复失败，墨爪会自动重试。运行中仍有提示时，右键托盘图标选「恢复系统指针」，或在设置中按 <kbd>F1</kbd> 重试。
 
-这次沿用原来的步态和拍爪位置，新增[整段落脚检查和 1,944 条急停反向回放](docs/validation-1.17.1.md)。鼠标左右微动 1 个像素时，回放中的宠物没有误转身。
+1.17.1 沿用原来的步态和拍爪位置，新增[整段落脚检查和 1,944 条急停反向回放](docs/validation-1.17.1.md)。鼠标左右微动 1 个像素时，回放中的宠物没有误转身。
 
 ## 今天谁来送信？
 
@@ -102,13 +109,13 @@
 <details>
 <summary><strong>校验下载的 EXE</strong></summary>
 
-v1.17.1 暂无 Windows 发布者签名。GitHub Actions 提供[构建来源证明及验证步骤](docs/signing.md)。可在存放文件的目录打开 PowerShell，将下方命令输出的 SHA-256 与 [v1.17.1 发布说明](https://github.com/JavaZeroo/InkPaw/releases/tag/v1.17.1) 中的值核对。
+v1.18.0 暂无 Windows 发布者签名。GitHub Actions 提供[构建来源证明及验证步骤](docs/signing.md)。可在存放文件的目录打开 PowerShell，将下方命令输出的 SHA-256 与 [v1.18.0 发布说明](https://github.com/JavaZeroo/InkPaw/releases/tag/v1.18.0) 中的值核对。
 
 ```powershell
 Get-FileHash -Algorithm SHA256 -LiteralPath .\InkPaw.exe
 ```
 
-v1.17.1 的 SHA-256 为 `e73994af196bde2bce39a9376d2358c397f8c583bfb04fc0100a49a15d7fbd5a`。
+v1.18.0 的 SHA-256 为 `598bb393763f1bcac7b27f1dfc2279dc55a24be025cf7edaf2ee02ec40773666`。
 
 </details>
 

@@ -90,7 +90,7 @@ struct FrameStats {
     }
     std::wstring report(int hz,float scale,int cap)const{
         wchar_t line[256]{};
-        swprintf(line,std::size(line),L"InkPaw 1.17.1   当前屏幕 %d Hz   缩放 %d%%   帧率上限 %d（0 为自动）",hz,rnd(100*scale),cap);
+        swprintf(line,std::size(line),L"InkPaw 1.18.0   当前屏幕 %d Hz   缩放 %d%%   帧率上限 %d（0 为自动）",hz,rnd(100*scale),cap);
         std::wstring info=line;
         if(groups.empty())return info+L"\r\n暂无数据，请在桌面上移动鼠标后重试。";
         info+=L"\r\n每项最近 600 个样本的 P95 / P99。长帧超过目标间隔的 1.5 倍。"
@@ -149,7 +149,7 @@ inline std::wstring noticeText(int id){
 inline void exportReport(HWND owner,const std::wstring& text){
     std::wstring preview=text+L"\r\n\r\n仅保存以上内容，不会自动上传。要保存到本机吗？";
     if(MessageBoxW(owner,preview.c_str(),L"墨爪 · 预览诊断报告",MB_YESNO|MB_DEFBUTTON2|MB_ICONINFORMATION)!=IDYES)return;
-    wchar_t file[MAX_PATH]=L"InkPaw-1.17.1.txt";
+    wchar_t file[MAX_PATH]=L"InkPaw-1.18.0.txt";
     OPENFILENAMEW save{sizeof(save)};save.hwndOwner=owner;
     save.lpstrFile=file;save.nMaxFile=std::size(file);save.lpstrDefExt=L"txt";
     save.lpstrFilter=L"文本文档 (*.txt)\0*.txt\0";

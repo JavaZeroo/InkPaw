@@ -74,10 +74,23 @@ struct Story {
                 }
                 if(f==24||f==finish+16)app.mouseButton(t,1,f==24,pointer);
             }else if(scene==2){
-                if(f>=45&&f<319)field={816,548,1104,636};
-                app.writing.s.box=field;
-                app.writing.departed=f==319;
-                if(f==232)app.wheel(t,120,pointer);
+                // Two upward IME selections on a synthetic bottom field.
+                // Use the same hit areas and avoidance path as the desktop.
+                auto& edit=app.writing.s;
+                if(f>=36&&f<496){
+                    FieldInfo info;info.edit=true;
+                    info.field={680,574,1240,626};
+                    LONG x=f<260?960:1012;
+                    info.caret={x,586,x+2,614};
+                    field=protectedText(info,point(origin),app.monitor.work,1,84,&edit.targets);
+                    edit.line=readingLine(info,point(origin),1);
+                }
+                edit.box=field;
+                app.writing.departed=f==496;
+                float first=sm(161,205,float(f))-sm(234,267,float(f));
+                float second=sm(330,375,float(f))-sm(404,445,float(f));
+                pointer=origin+vec(point({66*first+118*second,-64*(first+second)}));
+                click(214);click(384);
             }else if(scene==3){
                 for(auto key:shortcuts)if(f==key.tick)app.react(key.action,t,false);
             }
@@ -122,7 +135,7 @@ struct Film {
             g.disk(84,70,5.7f,0xe56b49);
             g.label(L"SEA POST",{122,41,210,50},22,cream,true);
             g.fill({355,46,108,39},honey,19.5f);
-            g.label(L"v1.17.1",{355,45,108,39},20,pine,true,1);
+            g.label(L"v1.18.0",{355,45,108,39},20,pine,true,1);
             g.label(L"墨爪",{47,86,185,111},77,cream,true);
             g.label(L"InkPaw",{220,92,331,105},67,honey,true);
             g.line(198,241,233,241,honey,3);
@@ -133,11 +146,13 @@ struct Film {
             g.spark(68,58,12,accent);g.spark(326,61,9,green);
         }else if(id==2){
             story.reset(Ink,-.36f);
+            story.app.monitor.work.bottom=634;
+            story.app.config.avoidText=true;
             g.g.Clear(Painter::rgb(0xe1eee6));
-            g.fill({48,153,288,88},cream,14,0xb1cabb,1.6f);
-            g.label(L"便笺",{65,156,106,36},16,green,true);
-            g.line(308,170,314,176,0x83a390,2);
-            g.line(314,176,308,182,0x83a390,2);
+            for(int x=13;x<w;x+=24)for(int y=16;y<205;y+=24)g.disk(x,y,1.2f,0xc6dece);
+            g.fill({15,210,354,46},cream,12,0x8cb5a0,1.5f);
+            g.line(342,227,348,233,green,2);
+            g.line(348,233,342,239,green,2);
         }else if(id==3){
             story.reset(Tabby,-.37f);
             g.g.Clear(Painter::rgb(0xffefd6));
@@ -212,14 +227,27 @@ struct Film {
             }
             if(scene==1){scale=1.18f;base={118,182};}
             if(scene==2){
-                scale=1;base={192,205};
+                scale=.76f;base={96,233};
                 Painter g(frame.dc,1);
-                std::wstring msg=L"小猫在旁边等你。";
-                msg.resize(f>=319?0:std::clamp((f-42)/19,0,int(msg.size())));
-                g.label(msg.c_str(),{63,187,252,43},22,dark);
-                if(f%120<85){
-                    float x=69.f+22*msg.size();
-                    g.line(x,197,x,222,green,2);
+                const bool second=f>=260;
+                const bool shown=(f>=129&&f<228)||(f>=284&&f<398);
+                std::wstring msg=f<228||f>=496?L"下班去":f<398?L"下班去公园":L"下班去公园散步";
+                g.label(msg.c_str(),{29,210,304,46},20,dark);
+                if(f%120<85||shown){
+                    float x=34.f+20*msg.size();
+                    g.line(x,221,x,245,green,2);
+                }
+                if(shown){
+                    float left=second?120:80;
+                    g.fill({left,131,236,69},0xffffff,10,0x86af99,1.4f);
+                    g.label(second?L"san bu":L"gong yuan",{left+10,132,200,28},15,green,true);
+                    g.fill({left+8,161,65,30},green,6);
+                    g.label(second?L"1 散步":L"1 公园",{left+11,161,61,30},16,cream,true,1);
+                    g.label(second?L"2 三步   3 散布":L"2 公元   3 贡院",{left+81,161,151,30},16,dark);
+                    if(f>=161&&(!second||f>=330)){
+                        V p=base+(story.pointer-story.origin)*scale;
+                        g.disk(p.x,p.y,7,cream);g.disk(p.x,p.y,story.app.cue.down?4:5.5f,accent);
+                    }
                 }
             }
             if(scene==3){
@@ -248,7 +276,7 @@ struct Film {
 };
 int render(int scene){
     // scene, width, height, frame count and simulation ticks per frame.
-    constexpr int clips[][5]={{0,1088,320,286,4},{1,384,268,129,4},{2,384,268,120,4},
+    constexpr int clips[][5]={{0,1088,320,286,4},{1,384,268,129,4},{2,384,268,158,4},
                               {3,384,268,108,4},{4,1080,190,1,1},{5,1080,190,144,5}};
     if(scene<0||scene>=int(std::size(clips)))return 2;
     const auto& c=clips[scene];

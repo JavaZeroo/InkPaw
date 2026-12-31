@@ -19,6 +19,7 @@ using namespace ink;
 #include "transfer.hpp"
 #include "continuity.hpp"
 #include "interaction.hpp"
+#include "workspace118.hpp"
 static void pump(double seconds){
     double end=now()+seconds;
     while(now()<end){
@@ -436,6 +437,7 @@ static int systemtest(bool testPointer){
     CHECK(testArrivalTap()==0);
     CHECK(testInterruptedStroke()==0);
     CHECK(testMonitorSeams()==0);
+    CHECK(testWorkspace118()==0);
     CHECK(testLiveResize()==0);
     CHECK(testWheelInterrupts()==0);
     CHECK(testClickRange()==0);

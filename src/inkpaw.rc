@@ -45,8 +45,8 @@ END
 104 RCDATA "assets/squeak.wav"
 #endif
 1 VERSIONINFO
-FILEVERSION 1,17,1,0
-PRODUCTVERSION 1,17,1,0
+FILEVERSION 1,18,0,0
+PRODUCTVERSION 1,18,0,0
 FILEFLAGSMASK 0x3fL
 FILEFLAGS 0x0L
 FILEOS VOS_NT_WINDOWS32
@@ -59,8 +59,8 @@ BEGIN
         BEGIN
             VALUE "ProductName", "墨爪 InkPaw\0"
             VALUE "FileDescription", "墨爪 · 桌面宠物指针\0"
-            VALUE "FileVersion", "1.17.1\0"
-            VALUE "ProductVersion", "1.17.1\0"
+            VALUE "FileVersion", "1.18.0\0"
+            VALUE "ProductVersion", "1.18.0\0"
             VALUE "OriginalFilename", "InkPaw.exe\0"
             VALUE "InternalName", "InkPaw\0"
         END

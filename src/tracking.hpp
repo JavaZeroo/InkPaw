@@ -36,6 +36,14 @@ struct BodyScale {
         if(from.top>=to.bottom&&center.y>to.bottom-margin)return false;
         return true;
     }
+    // On a hot-unplug the old shared edge is no longer a seam. Keeping
+    // its hysteresis would prevent a pet at the edge from ever resizing.
+    // Change only the bounds. The springs, velocity and planted paws live on.
+    template<class Present>
+    void checkLayout(const Monitor& current,Present present){
+        if(last>=0&&!EqualRect(&screen,&current.screen)&&!present(screen))
+            screen=current.screen;
+    }
     void sample(double t,const Monitor& pointer,V at,V center,bool visible,float logical){
         if(!visible||last<0||t<last){
             screen=pointer.screen;last=t;

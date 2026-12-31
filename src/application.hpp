@@ -704,8 +704,7 @@ struct App {
         return GetAncestor(WindowFromPoint(pt),GA_ROOT)==panel.window;
     }
     bool busyEditing(V at)const{
-        return config.avoidText&&(editingButtons||space.protects(at)||
-               (usableField(writing.s.box)&&PtInRect(&writing.s.box,point(at))));
+        return config.avoidText&&(editingButtons||space.protects(at)||writing.owns(point(at)));
     }
     const MSG* dispatchedInput=nullptr;
     InputStream input;
@@ -946,10 +945,11 @@ struct App {
         V center=follow.next(t,path,pose,body,size*zoom,Pet(config.pet),false);
         bool resume=motion.buttons||t-motion.clicked<.095||t-motion.lastScroll<.12;
         if(space.stage==TextSpace::Following&&!forceRecall&&!resume&&usableField(zone)&&
-           PtInRect(&zone,point(at))&&!TextSpace::overlaps(center,size,zone))
+           writing.s.targets.contains(zone,point(at))&&!TextSpace::overlaps(center,size,zone))
             space.keepClear(at,center,zone,pose);
         bool wasAway=space.away();
-        center=space.place(t,at,center,size,body.dpi,monitor.work,zone,resume,pose,motion,forceRecall,editingButtons!=0);
+        center=space.place(t,at,center,size,body.dpi,monitor.work,zone,resume,pose,motion,forceRecall,
+                           editingButtons!=0,writing.s.targets);
         if(wasAway&&space.stage==TextSpace::Returning&&follow.steps.last>=0)
             resumeFromEditor(t,at,center,pose);
         // Keep reactions at the actual pet position, including during text
@@ -968,25 +968,28 @@ struct App {
         zoom*=size/requested;
         return center;
     }
+    template<class Present>
+    bool displayChanged(const Monitor& previous,Present present){
+        redisplay=false;
+        bodyScale.checkLayout(monitor,present);
+        panel.refresh=monitor.hz;
+        if(panel.isOpen())panel.redraw();
+        if(previous.which==monitor.which&&previous.dpi==monitor.dpi&&
+           EqualRect(&previous.work,&monitor.work)&&EqualRect(&previous.screen,&monitor.screen))return false;
+        // The pet must walk back from its last pose. Drop the old editor's
+        // hit area before polling buttons, without resetting the stride.
+        menuZoom.pollAt=0;writing.reset();
+        space.reserved={};space.targets={};
+        return space.away();
+    }
     void renderFrame(double t,const CursorSample& sample,bool exclusive){
         if(!cursor.update(t,sample,exclusive)){
             if(pet.visible||mark.layer.visible)hideLayers();
             activeHz=25;return;
         }
         POINT point=sample.at;
-        HMONITOR oldScreen=monitor.which;
-        float oldScale=monitor.dpi;
-        if(monitor.update(point,redisplay)){
-            if(oldScreen!=monitor.which||oldScale!=monitor.dpi){
-                // The virtual desktop is continuous. Crossing the seam must
-                // not reset pursuit velocity, the stride, or a planted foot.
-                menuZoom.pollAt=0;writing.reset();
-                if(space.away())writing.departed=true;
-            }
-            panel.refresh=monitor.hz;
-            if(panel.isOpen())panel.redraw();
-        }
-        redisplay=false;
+        Monitor previous=monitor;
+        bool leaveEditor=monitor.update(point,redisplay)&&displayChanged(previous,Monitor::present);
         if(showingMenu||editing||inPanel(point)||(panel.isOpen()&&GetCapture()==panel.window)){
             if(pet.visible||mark.layer.visible)hideLayers();
             motion.resume(t,vec(point));activeHz=30;return;
@@ -1003,6 +1006,8 @@ struct App {
         RECT zone{};
         if(config.avoidText&&!test&&(!menuZoom.inside||staying))
             zone=writing.check(t,point,cursor.shape,sample.shown(),(motion.buttons|editingButtons)!=0,monitor,size,panel.window,editingButtons!=0);
+        // Writing::check clears its per-frame departure flag at entry.
+        if(leaveEditor)writing.departed=true;
         Pose pose;
         V center=advancePet(t,at,size,zoom,loading,zone,pose);
         // Reserve the larger surface once, not a new DIB on every spring tick.

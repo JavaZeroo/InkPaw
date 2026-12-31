@@ -127,6 +127,60 @@ int exercise(HWND window,int hz,int &verified,int &edited,int &returns){
     ++returns;
     return 0;
 }
+// Place the work-area edge eight pixels below our real EDIT. Use two
+// independent, synthetic popup rectangles. Never activate the user's IME.
+static int exerciseUpper(HWND window){
+    HWND field=GetDlgItem(window,100),next=GetDlgItem(window,101);
+    SetActiveWindow(window);SetFocus(field);
+    SetWindowTextW(field,L"ab");SendMessageW(field,EM_SETSEL,1,1);
+    RECT bounds{};VERIFY(GetWindowRect(field,&bounds));
+    auto info=LocalEditor::field();
+    VERIFY(info.hasCaret()&&info.hasField());
+    App a;a.test=true;
+    a.config.avoidText=true;a.config.sound=a.config.shake=false;
+    a.monitor.screen=a.monitor.work={0,0,1920,bounds.bottom+8};
+    POINT caret{info.caret.left,info.caret.top};
+    V initial=vec({caret.x+4,caret.y+4}),at=initial;
+    a.motion.start(0,at,-.68f);
+    V parked{};
+    int selections=0;
+    for(int i=0;i<=540;++i){
+        double t=i/120.;
+        if(i==16||i==204||i==348){
+            if(i!=16){
+                int h=i==204?54:108;
+                RECT popup{caret.x-16,bounds.top-h,caret.x+304,bounds.top};
+                at=vec({caret.x+184,bounds.top-h+6});
+                VERIFY(PtInRect(&popup,point(at))&&a.busyEditing(at));
+                VERIFY(!a.busyEditing(vec({bounds.right-15,bounds.top-42})));
+                VERIFY(parked.y+84*.68f<popup.top||parked.x+84*.84f<popup.left||
+                       parked.x-84*.84f>popup.right);
+                ++selections;
+            }
+            a.mouseButton(t,1,true,at);
+            if(i!=16)VERIFY(a.editingButtons==1&&!a.motion.buttons);
+            a.mouseButton(t+.0001,1,false,at);
+        }
+        if(i==239||i==383){
+            at=initial;
+            SendMessageW(field,EM_REPLACESEL,FALSE,LPARAM(L"x"));
+        }
+        if(i==420)SetFocus(next);
+        MSG msg;while(PeekMessageW(&msg,nullptr,0,0,PM_REMOVE)){TranslateMessage(&msg);DispatchMessage(&msg);}
+        RECT zone=a.writing.check<LocalEditor>(t,point(at),a.writing.text,true,false,a.monitor,84,nullptr);
+        float zoom=1;Pose pose;
+        V center=a.advancePet(t,at,84,zoom,false,zone,pose);
+        if(i==192)parked=center;
+        if(i>=192&&i<420){
+            VERIFY(a.space.stage==TextSpace::Parked&&(center-parked).len()<.001f);
+            VERIFY(!a.motion.buttons&&!a.editingButtons&&!pose.paw);
+        }
+    }
+    VERIFY(selections==2&&a.space.stage==TextSpace::Following);
+    printf("Native bottom field: two upward candidate selections, no repeated move, focus released.\n");
+    return 0;
+}
+
 int wmain(){
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     HDESK previous=GetThreadDesktop(GetCurrentThreadId());
@@ -151,6 +205,7 @@ int wmain(){
             VERIFY(field);
         }
         if((rc=testCustomEditor(w)))break;
+        if((rc=exerciseUpper(w)))break;
         int checked=0,edited=0,returns=0;
         for(int hz:{30,60,120,240,540})if((rc=exercise(w,hz,checked,edited,returns)))break;
         if(rc)break;

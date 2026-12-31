@@ -651,7 +651,7 @@ struct Panel {
     }
     void guide(Painter& a,const Settings& cfg){
         a.label(cfg.pointerMode()?L"认识你的桌面伙伴":L"从系统指针开始",{310,78,333,36},22,graphite,true);
-        a.label(L"1.17.1",{637,82,98,28},13,quiet,false,2);
+        a.label(L"1.18.0",{637,82,98,28},13,quiet,false,2);
         a.label(restorePending?L"未确认指针已恢复。请选择「恢复系统指针」重试。":
                 L"在试玩场试用新指针，选择「应用到桌面」后才会切换。",
                 {311,115,430,26},14,restorePending?0x9b521b:quiet);

@@ -1,6 +1,6 @@
-# 墨爪 InkPaw 1.17.1 · 构建、发布与素材登记
+# 墨爪 InkPaw 1.18.0 · 构建、发布与素材登记
 
-本页记录 [Roadmap #1](https://github.com/JavaZeroo/InkPaw/issues/1) 中与 Windows x64 分发有关的构建输入、测试范围及待核事项。**[v1.17.1](https://github.com/JavaZeroo/InkPaw/releases/tag/v1.17.1) 供免费试用，EXE 尚未签名。** Release 只提供一个程序附件 [InkPaw.exe](https://github.com/JavaZeroo/InkPaw/releases/download/v1.17.1/InkPaw.exe)，SHA-256 见[发布说明](releases/v1.17.1.md)。下文的 `-Original` 仅供内部检查。正式销售和宣传仍需独立审核。
+本页记录 [Roadmap #1](https://github.com/JavaZeroo/InkPaw/issues/1) 中与 Windows x64 分发有关的构建输入、测试范围及待核事项。**[v1.18.0](https://github.com/JavaZeroo/InkPaw/releases/tag/v1.18.0) 供免费试用，EXE 尚未签名。** Release 只提供一个程序附件 [InkPaw.exe](https://github.com/JavaZeroo/InkPaw/releases/download/v1.18.0/InkPaw.exe)，SHA-256 见[发布说明](releases/v1.18.0.md)。下文的 `-Original` 仅供内部检查。正式销售和宣传仍需独立审核。
 
 ## 选择构建
 
@@ -8,7 +8,7 @@
 
 | 用途 | 命令 | 临时验证目录中的文件 | 包含内容 |
 | --- | --- | --- | --- |
-| 1.17.1 主程序 | `.\build.ps1 -Stage -Test` | `build/candidate/InkPaw.exe` | 8 只内置宠物及 4 种音效 |
+| 1.18.0 主程序 | `.\build.ps1 -Stage -Test` | `build/candidate/InkPaw.exe` | 8 只内置宠物及 4 种音效 |
 | 内部素材检查 | `.\build.ps1 -Stage -Original -Test` | `build/asset-check/InkPaw.exe` | 8 只内置宠物，无宠物音效 |
 
 两种构建使用同一套内置宠物、外观控件、步态和点击逻辑。八只宠物均可调整眼睛颜色、试穿和取下邮差装扮。首次使用及恢复默认时选择黑猫与系统指针。主程序读取 `%LOCALAPPDATA%\InkPaw\settings.ini`。若主配置缺失且仅有可读的旧独立配置，会询问是否导入，并保留原文件。内部检查构建使用 `settings-original.ini`。配置中的角色不可用时回到黑猫。
@@ -42,7 +42,7 @@
 
 从 v1.16.0 开始，发版统一使用 [Windows verification and release](https://github.com/JavaZeroo/InkPaw/actions/workflows/windows.yml)。
 
-1. 更新程序版本、README、演示和验收记录。按[示例](releases/v1.17.1.md)编写 `docs/releases/vX.Y.Z.md`。首行一级标题作 Release 名称，空一行后是正文。用下方复现脚本得到的 SHA-256 小写摘要独占一行。
+1. 更新程序版本、README、演示和验收记录。按[示例](releases/v1.18.0.md)编写 `docs/releases/vX.Y.Z.md`。首行一级标题作 Release 名称，空一行后是正文。用下方复现脚本得到的 SHA-256 小写摘要独占一行。
 2. 将代码、脚本和文档合入 `main`。在 Actions 中选择 **Run workflow** 可预演完整构建和校验，不会发布。确认候选提交后创建并推送对应版本标签。普通分支推送不会触发发布。
 3. 两个 Windows 验证任务均通过后，发布任务核对标签、提交和文件摘要，对同一份 EXE 生成 [GitHub 构建来源证明](signing.md)，只把公开构建的 `InkPaw.exe` 放入 Release。内部素材检查程序不参与传递。已有同名 Release 时只校验，避免覆盖已交付的文件。
 4. 核对发布页的文件名、版本、直链和下载后的哈希，确认首页、使用说明和发布说明中的版本、链接与校验值一致。失败时先查工作流日志，临时网络问题可在 Actions 重跑。变更程序内容请发新版本。已发布的标签与下载链接保留。

@@ -226,6 +226,13 @@ struct Monitor {
     RECT screen{0,0,1920,1080},work=screen;
     float dpi=1;
     int hz=60;
+    // Query only on display changes or seam crossings, never per frame.
+    // Monitor handles may be reassigned when a display is reconnected.
+    static bool present(RECT bounds){
+        HMONITOR display=MonitorFromRect(&bounds,MONITOR_DEFAULTTONULL);
+        MONITORINFO info{sizeof(info)};
+        return display&&GetMonitorInfoW(display,&info)&&EqualRect(&bounds,&info.rcMonitor);
+    }
     static float readDpi(HMONITOR display){
         UINT x=96,y=96;
         if(!display||FAILED(GetDpiForMonitor(display,MDT_EFFECTIVE_DPI,&x,&y)))return 0;

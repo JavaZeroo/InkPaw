@@ -2,9 +2,9 @@
 
 Windows x64 桌面宠物。直接运行 `release/InkPaw.exe`，日常操作见《使用说明.txt》。C++17 和 Win32 实现，使用系统图形接口。资源随程序打包，无需联网。建议使用 Windows 11 或 Windows 10 22H2。
 
-## 1.17.1 维护入口
+## 1.18.0 维护入口
 
-在仓库根目录运行 `.\build.ps1 -Stage -Test -Extended`。本地验证发布流程使用 `.\tools\reproduce.ps1 -Test -StageRelease`，会在两个空目录分别构建，核对版本和[发布说明](releases/v1.17.1.md)中的 SHA-256。仅 GitHub Actions 的版本标签任务对外发布，操作见[分发说明](distribution.md)。
+在仓库根目录运行 `.\build.ps1 -Stage -Test -Extended`。本地验证发布流程使用 `.\tools\reproduce.ps1 -Test -StageRelease`，会在两个空目录分别构建，核对版本和[发布说明](releases/v1.18.0.md)中的 SHA-256。仅 GitHub Actions 的版本标签任务对外发布，操作见[分发说明](distribution.md)。
 
 | 修改目标 | 代码入口与约束 | 回归入口 |
 | --- | --- | --- |
@@ -106,6 +106,12 @@ python tools/interaction-film.py build/v113/src build/InkPaw-1.14.0-preview.mp4
 - [骨架](../src/rig.hpp) 在屏幕平面让腕部绕开臀部。抬起和收回的侧向偏移在落点处归零。肘部单独弯曲，躯干朝向与支撑脚保持独立。[绘制](../src/animal.hpp) 在翻腕时显示肉垫，拍下后留出脚趾轮廓。
 - [停靠](../src/pointer.hpp) 记录上一次实际显示的位置是否受屏幕边缘约束。到达约束位置后原地点击，前爪沿目标方向伸出，最大伸展范围以外的落点由鼠标层标注。追赶远处鼠标时保留 1.12 的分级响应。
 - [专项测试](../tests/backtap.hpp) 覆盖内置猫、5 个朝向、3 种大小、6 种刷新率与 5 种停靠场景。逐帧核对爪尖投影、肘部位置、支撑点、可见像素与连击转拖动。靠边伸爪按方向和落点提示验证，未计入普通点击的命中误差。
+
+## 编辑避让和显示器变更
+
+- [编辑避让](../src/textspace.hpp)为短输入框计算宠物绕行的外接矩形。屏底的上方候选栏有独立的命中区域，防止两侧的空白区域吞掉宠物的点击反馈。只有估算的候选栏和控制区参与编辑判断。原生插入点不可用时保留第一次阅读位置。
+- [身体缩放](../src/tracking.hpp)仅在显示设置更新或切屏时核查旧矩形。旧屏仍在时继续等待身体进入新屏，旧屏消失时重新绑定几何范围，不重置弹簧速度。工作区变化会释放之前的编辑位置。
+- [1.18 专项回放](../tests/workspace118.hpp)覆盖屏底候选、断屏、编辑区释放和按钮积压。另有[隔离控件测试](../tests/editor-session.cpp)和[验收记录](validation-1.18.md)。
 
 ## 复现首页动画
 
