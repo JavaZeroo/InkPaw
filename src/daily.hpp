@@ -45,6 +45,14 @@ struct LoginShortcut {
 };
 struct Daily {
     HWND window=nullptr;
+    void pointerNotice(const PointerFeedback& result){
+        if(!window)return;
+        auto label=std::wstring(result.action())+L"(&W)";
+        SetDlgItemTextW(window,IDC_RESTORE,label.c_str());
+        SetDlgItemTextW(window,IDC_POINTER_NOTE,result.text());
+        if(result.state!=PointerFeedback::None)
+            NotifyWinEvent(EVENT_OBJECT_NAMECHANGE,GetDlgItem(window,IDC_POINTER_NOTE),OBJID_CLIENT,CHILDID_SELF);
+    }
     void message(const wchar_t* text){SetDlgItemTextW(window,IDC_STATUS,text);}
     LRESULT item(int id,UINT what,WPARAM a=0,LPARAM b=0)const{return SendDlgItemMessageW(window,id,what,a,b);}
     bool checked(int id)const{return IsDlgButtonChecked(window,id)==BST_CHECKED;}
@@ -113,6 +121,7 @@ struct Daily {
             auto& d=target->daily;d.window=w;
             d.populate(!target->isolated&&!target->test,target->config);
             d.sync(target->config,target->pauseLabel());
+            d.pointerNotice(target->panel.restore);
             if(target->panel.saveReadOnly)d.message(L"配置只读，偏好更改仅在本次运行有效。");
             return TRUE;
         }
@@ -164,7 +173,7 @@ struct Daily {
             break;
         }
         case IDC_TOGGLE_PAUSE:app.togglePause();break;
-        case IDC_RESTORE:app.doPanel(Panel::RestoreArrow);d.message(L"已恢复系统指针。");break;
+        case IDC_RESTORE:app.doPanel(Panel::RestoreArrow);break;
         case IDC_LEAVE:app.running=false;break;
         default:return FALSE;
         }

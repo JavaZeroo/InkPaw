@@ -99,6 +99,21 @@ inline int watchCursor(HANDLE parent,HANDLE memory,HANDLE event){
     CloseHandle(event);CloseHandle(memory);CloseHandle(parent);
     return ok?0:4;
 }
+// The preference describes the next pointer mode. Only the helper or the
+// recovery call can confirm the result of restoring the current pointer.
+struct PointerFeedback {
+    enum State { None, Retry, Restored } state=None;
+    bool pending()const{return state==Retry;}
+    const wchar_t* action()const{return pending()?L"重试恢复指针":L"恢复系统指针";}
+    const wchar_t* text()const{
+        return pending()?L"尚未确认系统指针已恢复，请重试。":state==Restored?L"已恢复系统指针。":L"";
+    }
+    bool update(bool unconfirmed,bool system,bool requested){
+        State next=unconfirmed?Retry:system&&(requested||state!=None)?Restored:None;
+        if(state==next)return false;
+        state=next;return true;
+    }
+};
 struct PointerGuard {
     HANDLE child=nullptr,event=nullptr,memory=nullptr;
     CursorState* data=nullptr;

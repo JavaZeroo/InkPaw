@@ -187,11 +187,12 @@ struct App {
         return accepted;
     }
     void bindKey(){selectKey(config.hotkey,true);}
-    void syncPointerStatus(){
-        bool warn=guard.restorePending&&!panel.restorePending;
-        if(panel.pointerFailed!=guard.failed||panel.restorePending!=guard.restorePending){
+    void syncPointerStatus(bool requested=false){
+        bool warn=guard.restorePending&&(requested||!panel.restore.pending());
+        bool changed=panel.restore.update(guard.restorePending,config.mode==0,requested);
+        if(changed||requested)daily.pointerNotice(panel.restore);
+        if(changed||panel.pointerFailed!=guard.failed){
             panel.pointerFailed=guard.failed;
-            panel.restorePending=guard.restorePending;
             panel.redraw();
         }
         if(warn&&notified&&!isolated&&!test){
@@ -199,7 +200,7 @@ struct App {
             info.uFlags=NIF_INFO;
             info.dwInfoFlags=NIIF_WARNING;
             wcscpy(info.szInfoTitle,L"墨爪未能确认指针已恢复");
-            wcscpy(info.szInfo,L"请在托盘菜单或设置的 F1 页面选择「恢复系统指针」重试。");
+            wcscpy(info.szInfo,L"请在托盘菜单或设置的 F1 页面选择「重试恢复指针」。");
             Shell_NotifyIconW(NIM_MODIFY,&info);
         }
     }
@@ -350,7 +351,7 @@ struct App {
         ShowWindow(daily.window,SW_SHOWNORMAL);
         SetForegroundWindow(daily.window);
     }
-    void changed(bool persist=true){
+    void changed(bool persist=true,bool restoring=false){
         if(persist)queueWrite(now());
         daily.sync(config,pauseLabel());
         if((!config.sound||config.precise())&&!isolated&&!test)audio.stop();
@@ -360,7 +361,7 @@ struct App {
             guard.request(false);mark.layer.hide();
             if(guard.data)guard.close();
         }
-        syncPointerStatus();
+        syncPointerStatus(restoring);
         panel.redraw();notify(false);nextFrame=0;
     }
     void showMenu(){
@@ -398,7 +399,7 @@ struct App {
             AppendMenuW(menu,MF_STRING|checked(config.sound),3,
                         config.precise()||presenting?L"宠物音效（仅日常）":L"宠物音效");
         AppendMenuW(menu,MF_SEPARATOR,0,nullptr);
-        AppendMenuW(menu,MF_STRING,5,L"恢复系统指针");
+        AppendMenuW(menu,MF_STRING,5,panel.restore.action());
         AppendMenuW(menu,MF_STRING,6,L"帮助与隐私…");
         AppendMenuW(menu,MF_STRING,4,L"退出墨爪");
         POINT pt=mousePoint();SetForegroundWindow(ctrl);
@@ -420,6 +421,14 @@ struct App {
     }
     void play(Clip clip){
         if(hasPetSounds&&config.sound&&!config.precise()&&!suspended()&&!isolated&&!test)audio.play(config.pet,clip);
+    }
+    template<class Cursor>
+    void restoreArrow(Cursor& emergency){
+        config.mode=0;
+        guard.failed=!guard.recover(emergency);
+        // changed() also shuts down a live helper. Publish the result only
+        // after its final acknowledgement and any emergency recovery.
+        changed(true,true);
     }
     void doPanel(int id){
         using P=Panel;
@@ -539,8 +548,9 @@ struct App {
                 config.mode=panel.trial;
                 panel.trial=panel.focus=0;
                 guard.retry();pref=true;break;
-            case P::RestoreArrow:
-                config.mode=0;guard.retry();pref=true;break;
+            case P::RestoreArrow:{
+                Magnifier emergency;restoreArrow(emergency);break;
+            }
             case P::Privacy:case P::Report:case P::License:case P::Credits:case P::Feedback:{
                 if(isolated||test)return;
                 hideLayers();editing=true;

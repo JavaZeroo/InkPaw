@@ -11,6 +11,7 @@ using namespace ink;
 #include "reliable116.hpp"
 #include "rules116.hpp"
 #include "desktop117.hpp"
+#include "desktop120.hpp"
 #include "theme117.hpp"
 
 static_assert(releasePet(-1)==Ink && releasePet(255)==Ink);
@@ -66,6 +67,7 @@ static int verifyEdition(const wchar_t* path){
 int wmain(int argc,wchar_t** argv){
     CHECK(argc==2 || (argc==3 && !std::wcscmp(argv[2],L"--full")));
     CHECK(verifyEdition(argv[1])==0);
+    CHECK(testRestoreNotice120()==0);
     CHECK(testDesktop117()==0);
     CHECK(testTheme117()==0);
     CHECK(testSupport115()==0);

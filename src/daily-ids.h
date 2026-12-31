@@ -14,3 +14,4 @@
 #define IDC_RESTORE 313
 #define IDC_LEAVE 314
 #define IDC_STATUS 315
+#define IDC_POINTER_NOTE 316
